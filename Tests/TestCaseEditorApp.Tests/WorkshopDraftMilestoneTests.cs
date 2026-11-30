@@ -23,6 +23,7 @@ public class WorkshopDraftMilestoneTests
     private readonly Mock<ITestCaseGenerationService> _generation = new();
     private readonly Mock<IJamaConnectService> _jama = new();
     private readonly Mock<IPersistenceService> _persistence = new();
+    private readonly Mock<IFileDialogService> _fileDialog = new();
     private readonly Requirement _requirement = new() { Item = "DEMO-REQ-1", ApiId = "123", Name = "Warning" };
     private readonly Workspace _workspace = new() { JamaProjectId = 42, AnythingLLMWorkspaceSlug = "demo" };
     private string _path = string.Empty;
@@ -43,6 +44,45 @@ public class WorkshopDraftMilestoneTests
 
     [TestCleanup]
     public void Cleanup() => File.Delete(_path);
+
+    [TestMethod]
+    public async Task SchemaExport_SavesLocalIndexUsingExistingJamaService()
+    {
+        var exportPath = _path + ".schema.json";
+        try
+        {
+            _fileDialog.Setup(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).Returns(exportPath);
+            _jama.Setup(j => j.GetProjectSchemaIndexAsync(42, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new JamaProjectSchemaIndex(42, DateTime.UtcNow, [], [], [], [],
+                    new Dictionary<string, IReadOnlyList<string>>(), [new("Relationship rules", "Not available")]));
+            var vm = Create();
+
+            await vm.ExportJamaSchemaIndexCommand.ExecuteAsync(null);
+
+            Assert.IsTrue(File.Exists(exportPath));
+            using var json = JsonDocument.Parse(File.ReadAllText(exportPath));
+            Assert.AreEqual(42, json.RootElement.GetProperty("ProjectId").GetInt32());
+            StringAssert.Contains(vm.DraftWorkflowStatus, "1 limitations or errors");
+        }
+        finally
+        {
+            if (File.Exists(exportPath)) File.Delete(exportPath);
+        }
+    }
+
+    [TestMethod]
+    public async Task SchemaExport_RejectsOpenProjectAsOutputWithoutRemoteRequest()
+    {
+        _fileDialog.Setup(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).Returns(_path);
+        var vm = Create();
+        await vm.ExportJamaSchemaIndexCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(vm.DraftWorkflowStatus, "cannot overwrite");
+        _jama.Verify(j => j.GetProjectSchemaIndexAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.AreEqual(42, Load().JamaProjectId);
+    }
 
     [TestMethod]
     public async Task SelectedGeneration_CheckpointsAndResumeSkipsExistingCases()
@@ -398,7 +438,7 @@ public class WorkshopDraftMilestoneTests
     private WorkshopReproViewModel Create()
     {
         var vm = new WorkshopReproViewModel(_mediator.Object, Mock.Of<IWorkspaceDiagnosticsService>(),
-            Mock.Of<IFileDialogService>(), Mock.Of<IJamaDocumentParserService>(), _context.Object, _jama.Object,
+            _fileDialog.Object, Mock.Of<IJamaDocumentParserService>(), _context.Object, _jama.Object,
             _generation.Object, _persistence.Object);
         vm.LoadDraftRequirementsCommand.Execute(null);
         return vm;

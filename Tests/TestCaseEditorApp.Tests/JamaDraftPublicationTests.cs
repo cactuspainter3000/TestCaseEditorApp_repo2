@@ -10,6 +10,46 @@ namespace TestCaseEditorApp.Tests;
 public class JamaDraftPublicationTests
 {
     [TestMethod]
+    public async Task SchemaIndex_CollectsProjectMetadataAndShapesWithoutItemValuesOrWrites()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[] { new { id = 5, name = "testcase", display = "Test Case" }, new { id = 6, name = "requirement", display = "Requirement" } } });
+            if (path.EndsWith("/itemtypes/5/fields"))
+                return Json(new { data = new[]
+                {
+                    new { fieldName = "steps", label = "Steps", fieldType = "TABLE", required = true, pickList = (int?)null },
+                    new { fieldName = "status", label = "Status", fieldType = "LOOKUP", required = false, pickList = (int?)8 }
+                } });
+            if (path.EndsWith("/picklists/8/options"))
+                return Json(new { data = new[] { new { id = 9, name = "Draft", isDefault = true } } });
+            if (path.EndsWith("/itemtypes/6/fields"))
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            if (path.EndsWith("/relationshiptypes"))
+                return Json(new { data = new[] { new { id = 7, name = "traces" } } });
+            return Json(new { data = new[] { new
+            {
+                id = 123, itemType = 5, childItemType = 5, location = new { parent = new { item = 50 } },
+                fields = new { name = "PRIVATE NAME", steps = new[] { new { action = "PRIVATE ACTION", expected = "PRIVATE RESULT" } } }
+            } } });
+        });
+
+        var index = await Service(handler).GetProjectSchemaIndexAsync(42);
+
+        Assert.AreEqual("steps", index.ItemTypes.Single(type => type.Id == 5).Fields.First().Name);
+        Assert.AreEqual("Draft", index.Picklists.Single().Options.Single().Name);
+        Assert.AreEqual(50, index.Structure.Single().ParentId);
+        CollectionAssert.Contains(index.ObservedFieldShapes["5:steps"].ToArray(), "$[].action: String");
+        Assert.IsTrue(index.Issues.Any(issue => issue.Section == "Item type 6 fields"));
+        Assert.IsTrue(index.Issues.Any(issue => issue.Section == "Relationship rules"));
+        var json = JsonSerializer.Serialize(index);
+        Assert.IsFalse(json.Contains("PRIVATE", StringComparison.Ordinal));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
     public async Task Discovery_ReadsProjectTypesAndCompatibleSetsAcrossPagesWithoutWrites()
     {
         var handler = new DraftHandler(request =>

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text.Json;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -63,6 +64,7 @@ public partial class WorkshopReproViewModel
     {
         GenerateTestCasesCommand.NotifyCanExecuteChanged();
         LoadDraftRequirementsCommand.NotifyCanExecuteChanged();
+        ExportJamaSchemaIndexCommand.NotifyCanExecuteChanged();
         SelectAllDraftRequirementsCommand.NotifyCanExecuteChanged();
         ClearDraftRequirementSelectionCommand.NotifyCanExecuteChanged();
         GenerateSelectedDraftsCommand.NotifyCanExecuteChanged();
@@ -195,6 +197,48 @@ public partial class WorkshopReproViewModel
             heartbeat.Stop();
             IsDraftWorkflowBusy = false;
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunDraftWorkflow))]
+    private async Task ExportJamaSchemaIndexAsync()
+    {
+        var workspace = _workspaceContext.CurrentWorkspace;
+        var identity = GetDraftWorkspaceIdentity(workspace);
+        var projectId = workspace == null ? null : GetPublishProjectId(workspace);
+        if (identity == null || projectId == null)
+        {
+            DraftWorkflowStatus = "Open a saved Jama project before exporting its schema index.";
+            return;
+        }
+        var path = _fileDialogService.ShowSaveFile("Export Jama project schema index",
+            $"jama-project-{projectId}-schema.json", "JSON files (*.json)|*.json", ".json");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            DraftWorkflowStatus = "Schema export canceled; no remote changes were made.";
+            return;
+        }
+        if (string.Equals(Path.GetFullPath(path), identity.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            DraftWorkflowStatus = "Schema export cannot overwrite the open project file. Choose a different path.";
+            return;
+        }
+        IsDraftWorkflowBusy = true;
+        DraftWorkflowStatus = "Reading Jama project schema and structure. No Jama changes will be made.";
+        try
+        {
+            var index = await _jamaConnectService.GetProjectSchemaIndexAsync(projectId.Value);
+            if (GetDraftWorkspaceIdentity(_workspaceContext.CurrentWorkspace) != identity)
+                throw new InvalidOperationException("The project changed during schema discovery; no index was saved.");
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(index, new JsonSerializerOptions { WriteIndented = true }));
+            DraftWorkflowStatus = $"Schema index saved to {path}. {index.ItemTypes.Count} item types, {index.Structure.Count} items; " +
+                $"{index.Issues.Count} limitations or errors recorded. Review before sharing; no Jama changes were made.";
+        }
+        catch (Exception ex)
+        {
+            DraftWorkflowStatus = $"Schema export failed: {ex.Message}";
+            TestCaseEditorApp.Services.Logging.Log.Error(ex, "Jama schema export failed");
+        }
+        finally { IsDraftWorkflowBusy = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanRunDraftWorkflow))]

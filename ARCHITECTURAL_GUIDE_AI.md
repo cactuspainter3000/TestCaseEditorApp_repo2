@@ -41,6 +41,8 @@ Draft steps and expected results are published in Jama's Description, not tenant
 
 Destination discovery and preflight read `childItemType` from the top-level Jama item property, not `fields`. This must match the selected test-case item type before any item is created.
 
+**Schema inventory:** **Export Jama Schema Index** in Draft Test Case Delivery uses the existing Jama connection to read the current project's item types, field definitions, referenced picklist options, item IDs and parent links, observed field-value shapes, and organization relationship types. It saves JSON locally and performs no Jama writes. It does not record item field values, but contains internal IDs, schema labels, option names and JSON property names; review and sanitize it before sharing. Unavailable field and picklist metadata is recorded under `Issues`; project-specific relationship rules are not yet indexed. The index is diagnostic only and does not change publication behavior.
+
 Checkpoint writes cause `WorkspaceContextService` to reload workspace objects. Draft delivery guards compare the saved project path and Jama/LLM associations, not workspace object references; selected requirement instances must still belong to the mediator.
 
 **Jama refresh on reopen:** Published document requirements match saved records by numeric Jama item ID, not by requirement title or displayed key. A match takes Jama's current requirement fields while preserving the workspace identifiers, structured provenance, and test cases. Unmatched L0/L1 records stay in the workspace, including unpublished drafts. A fresh Jama import without that saved workspace can read provenance in the Jama Description but does not reconstruct structured fields or local test-case links.
