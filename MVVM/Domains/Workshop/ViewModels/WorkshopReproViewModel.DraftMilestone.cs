@@ -40,7 +40,7 @@ public partial class WorkshopReproViewModel
     private const string DraftCreated = "AI Draft - created, link pending";
     private const string DraftPublished = "AI Draft - published and linked";
     private sealed record DraftPublishEntry(Requirement Requirement, TestCase TestCase, string RequirementApiId,
-        string ExistingCaseApiId, string PublicationStatus, string Name, string Description);
+        string ExistingCaseApiId, string PublicationStatus, string Name, string Description, string StepsJson);
     private sealed record DraftPublishPlan(Workspace Workspace, int ProjectId, JamaDraftOption Container,
         JamaDraftOption ItemType, JamaDraftOption RelationshipType, List<DraftPublishEntry> Entries);
     private sealed record DraftWorkspaceIdentity(string Path, int? JamaProjectId, string? LlmWorkspace);
@@ -262,8 +262,8 @@ public partial class WorkshopReproViewModel
             foreach (var container in options.Containers) DraftContainers.Add(container);
             foreach (var type in options.RelationshipTypes) DraftRelationshipTypes.Add(type);
             _draftOptionsIdentity = _draftSelectionIdentity;
-            DraftWorkflowStatus = $"Read Jama project {projectId}: {options.Containers.Count} existing case sets. " +
-                "Choose the item type, compatible destination set, and relationship type. No remote changes were made.";
+            DraftWorkflowStatus = $"Read Jama project {projectId}: {options.Containers.Count} existing compatible destinations. " +
+                "Choose the Test Case type, destination path, and relationship type. No remote changes were made.";
         }
         catch (Exception ex)
         {
@@ -284,11 +284,11 @@ public partial class WorkshopReproViewModel
                 throw new InvalidOperationException("Load destinations from the current Jama project first.");
             var projectId = GetPublishProjectId(workspace)
                 ?? throw new InvalidOperationException("No unambiguous Jama project ID is saved.");
-            var container = SelectedDraftContainer ?? throw new InvalidOperationException("Choose an existing destination set.");
+            var container = SelectedDraftContainer ?? throw new InvalidOperationException("Choose an existing destination.");
             var itemType = SelectedDraftItemType ?? throw new InvalidOperationException("Choose the test-case item type.");
             var relationship = SelectedDraftRelationshipType ?? throw new InvalidOperationException("Choose the relationship type.");
             if (container.ChildItemType != itemType.Id)
-                throw new InvalidOperationException("The selected set does not accept the selected case item type.");
+                throw new InvalidOperationException("The selected destination does not accept the selected case item type.");
             var entries = DraftRequirements.Where(row => row.IsSelected).SelectMany(row =>
                 row.Requirement.GeneratedTestCases.Where(test => test.Status.StartsWith("AI Draft", StringComparison.Ordinal) &&
                     test.Status != DraftPublished).Select(test => BuildDraftEntry(row.Requirement, test))).ToList();
@@ -300,6 +300,9 @@ public partial class WorkshopReproViewModel
             if (entries.Any(entry => !string.IsNullOrWhiteSpace(entry.TestCase.ApiId) &&
                 (!int.TryParse(entry.TestCase.ApiId, out var id) || id <= 0)))
                 throw new InvalidOperationException("A previously created draft has an invalid Jama item ID. Reconcile it before publication.");
+            if (entries.Any(entry => entry.TestCase.Steps == null || entry.TestCase.Steps.Count == 0 ||
+                entry.TestCase.Steps.Any(step => string.IsNullOrWhiteSpace(step.StepAction) || string.IsNullOrWhiteSpace(step.StepExpectedResult))))
+                throw new InvalidOperationException("Every Test Case needs structured steps with an action and expected result.");
             if (entries.Select(entry => entry.TestCase).Distinct().Count() != entries.Count)
                 throw new InvalidOperationException("The same case is attached more than once. Resolve duplicate requirement records before publishing.");
             CheckpointDrafts(workspace);
@@ -307,7 +310,7 @@ public partial class WorkshopReproViewModel
             DraftPublicationPreview = $"Project: {workspace.JamaProjectName} (ID {projectId})\n" +
                 $"Existing destination: {container}\nItem type: {itemType}\n" +
                 $"Relationship: {relationship}; direction: requirement -> draft test case\n" +
-                $"{entries.Count} case(s). Jama workflow status is NOT automatically changed.\n" +
+                $"{entries.Count} case(s). Steps will be sent to Jama's structured Steps field. Jama workflow status is NOT automatically changed.\n" +
                 "No folder creation, root fallback, or automatic creation retry. Inspect content before confirming.\n\n" +
                 string.Join("\n\n", entries.Select(entry => $"{entry.Requirement.Item} -> {entry.Name}\n{entry.Description}"));
             DraftWorkflowStatus = "Preview ready. Review the project, set, relationship direction, and case contents. Publish is a separate action.";
@@ -342,6 +345,10 @@ public partial class WorkshopReproViewModel
                 throw new InvalidOperationException("The selection, case content, or destination changed. Review a new preview.");
             await _jamaConnectService.ValidateDraftDestinationAsync(plan.ProjectId, plan.Container.Id, plan.ItemType.Id,
                 plan.Entries.Select(entry => int.Parse(entry.Requirement.ApiId)).ToList());
+            await _jamaConnectService.ValidateStructuredTestCaseTypeAsync(plan.ProjectId, plan.ItemType.Id);
+            foreach (var existing in plan.Entries.Where(entry => !string.IsNullOrWhiteSpace(entry.ExistingCaseApiId)))
+                await _jamaConnectService.ValidateExistingDraftTestCaseAsync(plan.ProjectId, plan.Container.Id,
+                    plan.ItemType.Id, int.Parse(existing.ExistingCaseApiId));
             var completed = 0;
             foreach (var entry in plan.Entries)
             {
@@ -358,8 +365,10 @@ public partial class WorkshopReproViewModel
                     test.Status = DraftPending;
                     CheckpointDrafts(plan.Workspace);
                     DraftWorkflowStatus = $"Creating case {completed + 1}/{plan.Entries.Count}: {entry.Name}";
-                    var id = await _jamaConnectService.CreateDraftTestCaseAsync(
-                        plan.ProjectId, plan.Container.Id, plan.ItemType.Id, entry.Name, entry.Description);
+                    var steps = JsonSerializer.Deserialize<List<JamaDraftStep>>(entry.StepsJson)
+                        ?? throw new InvalidDataException("The previewed structured steps are missing.");
+                    var id = await _jamaConnectService.CreateStructuredDraftTestCaseAsync(
+                        plan.ProjectId, plan.Container.Id, plan.ItemType.Id, entry.Name, entry.Description, steps);
                     test.ApiId = id.ToString();
                     test.Status = DraftCreated;
                     CheckpointDrafts(plan.Workspace);
@@ -385,7 +394,8 @@ public partial class WorkshopReproViewModel
     private static DraftPublishEntry BuildDraftEntry(Requirement requirement, TestCase test) => new(
         requirement, test, requirement.ApiId, test.ApiId, test.Status, test.Name,
         $"Local case ID: {test.Id}\n" +
-        $"Source requirement: {requirement.Item} (Jama item {requirement.ApiId})\n\n{test.TestCaseText}");
+        $"Source requirement: {requirement.Item} (Jama item {requirement.ApiId})\n\n{test.TestCaseText}",
+        JsonSerializer.Serialize(test.Steps.Select(step => new JamaDraftStep(step.StepAction, step.StepExpectedResult, step.StepNotes))));
 
     private Workspace RequireDraftWorkspace()
     {

@@ -25,17 +25,97 @@ public partial class JamaConnectService
         var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
         var relationships = await ReadDraftPagesAsync("relationshiptypes", cancellationToken);
         var caseTypes = types.Where(type =>
-                (GetStringProperty(type, "display") ?? "").Contains("case", StringComparison.OrdinalIgnoreCase))
+                string.Equals(GetStringProperty(type, "category"), "TEST_CASE", StringComparison.OrdinalIgnoreCase))
             .Select(type => new JamaDraftOption(type.GetProperty("id").GetInt32(),
                 GetStringProperty(type, "display") ?? "Unnamed case type")).ToList();
+        var byId = items.ToDictionary(item => item.GetProperty("id").GetInt32());
+        string ItemPath(JsonElement item)
+        {
+            var names = new List<string>();
+            var seen = new HashSet<int>();
+            while (true)
+            {
+                var id = item.GetProperty("id").GetInt32();
+                if (!seen.Add(id)) throw new InvalidDataException("Jama returned a cyclic project hierarchy.");
+                var name = item.TryGetProperty("fields", out var fields) ? GetStringProperty(fields, "name") : null;
+                names.Add(string.IsNullOrWhiteSpace(name) ? $"Item {id}" : name);
+                var parent = GetSchemaParentId(item);
+                if (parent == null) break;
+                if (!byId.TryGetValue(parent.Value, out item))
+                    throw new InvalidDataException("Jama project hierarchy is incomplete; reload destinations.");
+            }
+            names.Reverse();
+            return string.Join(" > ", names);
+        }
         var containers = items.Where(item => item.TryGetProperty("childItemType", out var child) &&
                 child.TryGetInt32(out var id) &&
                 caseTypes.Any(type => type.Id == id))
             .Select(item => new JamaDraftOption(item.GetProperty("id").GetInt32(),
-                $"{GetStringProperty(item, "documentKey")} - {GetStringProperty(item.GetProperty("fields"), "name")}",
+                ItemPath(item),
                 item.GetProperty("childItemType").GetInt32())).ToList();
         return new JamaDraftOptions(caseTypes, containers, relationships.Select(type =>
             new JamaDraftOption(type.GetProperty("id").GetInt32(), GetStringProperty(type, "name") ?? "Unnamed relationship")).ToList());
+    }
+
+    public async Task ValidateStructuredTestCaseTypeAsync(int projectId, int itemTypeId, CancellationToken cancellationToken = default)
+    {
+        await EnsureDraftAuthenticationAsync();
+        var types = await ReadDraftPagesAsync($"projects/{projectId}/itemtypes", cancellationToken);
+        var type = types.SingleOrDefault(type => GetIntProperty(type, "id") == itemTypeId);
+        if (type.ValueKind != JsonValueKind.Object ||
+            !string.Equals(GetStringProperty(type, "category"), "TEST_CASE", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The selected item type is not a Jama Test Case in this project.");
+        var fields = await ReadSchemaFieldsAsync(itemTypeId, cancellationToken);
+        var stepField = fields.SingleOrDefault(field =>
+            GetStringProperty(field, "name") == "testCaseSteps" &&
+            GetStringProperty(field, "fieldType") == "STEPS");
+        if (stepField.ValueKind != JsonValueKind.Object || ReadSchemaBoolean(stepField, "readOnly") != false)
+            throw new InvalidOperationException("The selected Test Case type does not expose a writable structured Steps field.");
+    }
+
+    public async Task<int> CreateStructuredDraftTestCaseAsync(int projectId, int containerId, int itemTypeId,
+        string name, string description, IReadOnlyList<JamaDraftStep> steps, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(steps);
+        if (steps.Count == 0 || steps.Any(step => string.IsNullOrWhiteSpace(step.Action) || string.IsNullOrWhiteSpace(step.ExpectedResult)))
+            throw new InvalidDataException("A Test Case requires structured steps with an action and expected result.");
+        await ValidateStructuredTestCaseTypeAsync(projectId, itemTypeId, cancellationToken);
+        await ValidateDraftDestinationAsync(projectId, containerId, itemTypeId, [], cancellationToken);
+        var body = new
+        {
+            project = projectId, itemType = itemTypeId, location = new { parent = containerId },
+            fields = new
+            {
+                name,
+                description = $"<pre>{WebUtility.HtmlEncode(description)}</pre>",
+                testCaseSteps = steps.Select(step => new
+                {
+                    action = WebUtility.HtmlEncode(step.Action),
+                    expectedResult = WebUtility.HtmlEncode(step.ExpectedResult),
+                    notes = WebUtility.HtmlEncode(step.Notes)
+                })
+            }
+        };
+        using var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        using var response = await _httpClient.PostAsync($"{_baseUrl}/rest/v1/items", content, cancellationToken);
+        await RequireDraftSuccessAsync(response, cancellationToken);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var root = document.RootElement;
+        var id = root.TryGetProperty("meta", out var meta) ? GetIntProperty(meta, "id") : null;
+        id ??= GetIntProperty(root, "id");
+        if (id is not > 0) throw new InvalidDataException("Jama did not return a created item ID. Inspect the destination before retrying.");
+        return id.Value;
+    }
+
+    public async Task ValidateExistingDraftTestCaseAsync(int projectId, int containerId, int itemTypeId,
+        int testCaseId, CancellationToken cancellationToken = default)
+    {
+        await EnsureDraftAuthenticationAsync();
+        var item = await ReadDraftItemAsync(testCaseId, cancellationToken);
+        if (GetIntProperty(item, "project") != projectId || GetIntProperty(item, "itemType") != itemTypeId ||
+            GetSchemaParentId(item) != containerId)
+            throw new InvalidOperationException("The previously created Jama item does not match the previewed Test Case type and destination. Inspect it before resuming.");
     }
 
     public async Task ValidateDraftDestinationAsync(int projectId, int containerId, int itemTypeId,

@@ -39,7 +39,7 @@ public class WorkshopDraftMilestoneTests
         _persistence.Setup(p => p.Save(_path, It.IsAny<Workspace>()))
             .Callback<string, Workspace>((path, workspace) => File.WriteAllText(path, JsonSerializer.Serialize(workspace)));
         _jama.Setup(j => j.GetDraftPublicationOptionsAsync(42, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new JamaDraftOptions([new(194, "Verification Case")], [new(501, "Verification", 194)], [new(7, "Verifies")]));
+            .ReturnsAsync(new JamaDraftOptions([new(194, "Test Case")], [new(501, "Verification", 194)], [new(7, "Verifies")]));
     }
 
     [TestCleanup]
@@ -131,8 +131,8 @@ public class WorkshopDraftMilestoneTests
         Assert.AreEqual(1, Load().Requirements.Single().GeneratedTestCases.Count);
         StringAssert.Contains(vm.DraftWorkflowStatus, "1 processed successfully");
         await Preview(vm);
-        _jama.Setup(j => j.CreateDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(900);
+        _jama.Setup(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>())).ReturnsAsync(900);
         await vm.PublishDraftsCommand.ExecuteAsync(null);
         StringAssert.Contains(vm.DraftWorkflowStatus, "Published and linked 1");
     }
@@ -200,24 +200,38 @@ public class WorkshopDraftMilestoneTests
     {
         var vm = CreateWithDraft();
         await vm.PublishDraftsCommand.ExecuteAsync(null);
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
         await Preview(vm);
         Assert.IsFalse(vm.DraftPublicationPreview.Contains("[AI DRAFT]", StringComparison.Ordinal));
         Assert.IsFalse(vm.DraftPublicationPreview.Contains("AI-generated draft", StringComparison.Ordinal));
-        _jama.Setup(j => j.CreateDraftTestCaseAsync(42, 501, 194, "Verify warning",
-            It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(900);
+        _jama.Setup(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, "Verify warning",
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>())).ReturnsAsync(900);
         _jama.Setup(j => j.LinkDraftTestCaseAsync(42, 123, 900, 7, It.IsAny<CancellationToken>()))
             .Callback(() => Assert.AreEqual("900", Load().Requirements.Single().GeneratedTestCases.Single().ApiId))
             .Returns(Task.CompletedTask);
 
         await vm.PublishDraftsCommand.ExecuteAsync(null);
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(42, 501, 194, "Verify warning",
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, "Verify warning",
             It.Is<string>(description => description.StartsWith("Local case ID: TC-1\n") &&
                 description.Contains("Source requirement: DEMO-REQ-1 (Jama item 123)") &&
-                !description.Contains("AI-generated draft")), It.IsAny<CancellationToken>()), Times.Once);
+                !description.Contains("AI-generated draft")), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.AreEqual("AI Draft - published and linked", Load().Requirements.Single().GeneratedTestCases.Single().Status);
         StringAssert.Contains(vm.DraftWorkflowStatus, "Published and linked 1");
+    }
+
+    [TestMethod]
+    public async Task ChangedStructuredStep_InvalidatesPreviewWithoutCreatingItem()
+    {
+        var vm = CreateWithDraft();
+        await Preview(vm);
+        _requirement.GeneratedTestCases.Single().Steps.Single().StepAction = "Changed action";
+
+        await vm.PublishDraftsCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(vm.DraftWorkflowStatus, "changed");
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
@@ -233,8 +247,8 @@ public class WorkshopDraftMilestoneTests
         await vm.PublishDraftsCommand.ExecuteAsync(null);
 
         StringAssert.Contains(vm.DraftWorkflowStatus, "changed during publication");
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
@@ -259,14 +273,14 @@ public class WorkshopDraftMilestoneTests
     {
         var vm = CreateWithDraft();
         await Preview(vm);
-        _jama.Setup(j => j.CreateDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("Response lost"));
+        _jama.Setup(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("Response lost"));
         await vm.PublishDraftsCommand.ExecuteAsync(null);
         Assert.AreEqual("AI Draft - creation outcome unconfirmed", Load().Requirements.Single().GeneratedTestCases.Single().Status);
         vm.PreviewDraftPublicationCommand.Execute(null);
         await vm.PublishDraftsCommand.ExecuteAsync(null);
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]
@@ -274,15 +288,15 @@ public class WorkshopDraftMilestoneTests
     {
         var vm = CreateWithDraft();
         await Preview(vm);
-        _jama.Setup(j => j.CreateDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(900);
+        _jama.Setup(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>())).ReturnsAsync(900);
         _jama.SetupSequence(j => j.LinkDraftTestCaseAsync(42, 123, 900, 7, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("Link rejected")).Returns(Task.CompletedTask);
         await vm.PublishDraftsCommand.ExecuteAsync(null);
         vm.PreviewDraftPublicationCommand.Execute(null);
         await vm.PublishDraftsCommand.ExecuteAsync(null);
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(42, 501, 194, It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.AreEqual("AI Draft - published and linked", Load().Requirements.Single().GeneratedTestCases.Single().Status);
     }
 
@@ -293,8 +307,8 @@ public class WorkshopDraftMilestoneTests
         await Preview(vm);
         _persistence.Setup(p => p.Save(_path, It.IsAny<Workspace>())).Throws(new IOException("Disk full"));
         await vm.PublishDraftsCommand.ExecuteAsync(null);
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
         StringAssert.Contains(vm.DraftWorkflowStatus, "Disk full");
     }
 
@@ -305,8 +319,8 @@ public class WorkshopDraftMilestoneTests
         await Preview(vm);
         _requirement.GeneratedTestCases.Single().Name = "Changed";
         await vm.PublishDraftsCommand.ExecuteAsync(null);
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
         StringAssert.Contains(vm.DraftWorkflowStatus, "changed");
     }
 
@@ -366,8 +380,8 @@ public class WorkshopDraftMilestoneTests
         vm.PreviewDraftPublicationCommand.Execute(null);
         await vm.PublishDraftsCommand.ExecuteAsync(null);
         Assert.IsTrue(string.IsNullOrEmpty(vm.DraftPublicationPreview));
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
@@ -390,8 +404,8 @@ public class WorkshopDraftMilestoneTests
         Assert.IsTrue(vm.DraftRequirements.All(row => !row.IsSelected));
         Assert.AreEqual("Checked requirements: 0 / 2", vm.DraftSelectionSummary);
         _generation.VerifyNoOtherCalls();
-        _jama.Verify(j => j.CreateDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _jama.Verify(j => j.CreateStructuredDraftTestCaseAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<JamaDraftStep>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]

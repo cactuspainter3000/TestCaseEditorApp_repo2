@@ -109,7 +109,7 @@ public class JamaDraftPublicationTests
         {
             var url = request.RequestUri!.PathAndQuery;
             if (url.Contains("itemtypes"))
-                return Json(new { data = new[] { new { id = 194, display = "Verification Case" }, new { id = 193, display = "Requirement" } } });
+                return Json(new { data = new[] { new { id = 194, display = "Test Case", category = "TEST_CASE" }, new { id = 193, display = "Verification Case", category = "CORE" } } });
             if (url.Contains("relationshiptypes"))
                 return Json(new { data = new[] { new { id = 7, name = "Verifies" } } });
             if (url.Contains("startAt=0"))
@@ -128,6 +128,96 @@ public class JamaDraftPublicationTests
         Assert.AreEqual(194, options.ItemTypes.Single().Id);
         Assert.AreEqual(501, options.Containers.Single().Id);
         Assert.AreEqual(7, options.RelationshipTypes.Single().Id);
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task Discovery_ShowsProjectPathAndExcludesVerificationCases()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/itemtypes"))
+                return Json(new { data = new[]
+                {
+                    new { id = 42, display = "Test Case", category = "TEST_CASE" },
+                    new { id = 194, display = "Verification Case", category = "CORE" }
+                } });
+            if (path.EndsWith("/relationshiptypes")) return Json(new { data = Array.Empty<object>() });
+            return Json(new { data = new object[]
+            {
+                new { id = 1, fields = new { name = "System" } },
+                new { id = 2, childItemType = 42, fields = new { name = "Cases" }, location = new { parent = new { item = 1 } } },
+                new { id = 3, childItemType = 194, fields = new { name = "Verification" }, location = new { parent = new { item = 1 } } }
+            } });
+        });
+
+        var options = await Service(handler).GetDraftPublicationOptionsAsync(42);
+
+        Assert.AreEqual(42, options.ItemTypes.Single().Id);
+        Assert.AreEqual("System > Cases", options.Containers.Single().Name);
+    }
+
+    [TestMethod]
+    public async Task StructuredCase_WritesStepsToSelectedTestCaseTypeAndSelectedDestination()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post) return Json(new { meta = new { id = 900 } });
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[] { new { id = 42, category = "TEST_CASE" } } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = false } } });
+            return Json(new { data = new { id = 501, project = 42, childItemType = 42 } });
+        });
+        var service = Service(handler);
+        Assert.AreEqual(900, await service.CreateStructuredDraftTestCaseAsync(42, 501, 42, "Verify",
+            "Description", [new("Set A < B", "Show result", "Notes")]));
+
+        using var body = JsonDocument.Parse(handler.Calls.Single(call => call.Method == HttpMethod.Post).Body!);
+        Assert.AreEqual(42, body.RootElement.GetProperty("itemType").GetInt32());
+        Assert.AreEqual(501, body.RootElement.GetProperty("location").GetProperty("parent").GetInt32());
+        var step = body.RootElement.GetProperty("fields").GetProperty("testCaseSteps")[0];
+        Assert.AreEqual("Set A &lt; B", step.GetProperty("action").GetString());
+        Assert.AreEqual("Show result", step.GetProperty("expectedResult").GetString());
+        Assert.AreEqual("Notes", step.GetProperty("notes").GetString());
+    }
+
+    [TestMethod]
+    public async Task StructuredCase_RejectsVerificationCaseWithoutCreatingItem()
+    {
+        var handler = new DraftHandler(_ => Json(new { data = new[] { new { id = 194, category = "CORE" } } }));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            Service(handler).CreateStructuredDraftTestCaseAsync(42, 501, 194, "Verify", "Text",
+                [new("Act", "Expect", "")]));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    [DataRow(42, 194, 501)]
+    [DataRow(42, 42, 502)]
+    [DataRow(99, 42, 501)]
+    public async Task ExistingDraft_RejectsWrongTypeProjectOrDestination(int project, int itemType, int parent)
+    {
+        var handler = new DraftHandler(_ => Json(new
+        {
+            data = new { project, itemType, location = new { parent = new { item = parent } } }
+        }));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            Service(handler).ValidateExistingDraftTestCaseAsync(42, 501, 42, 900));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task StructuredCase_RejectsReadOnlyStepsWithoutCreatingItem()
+    {
+        var handler = new DraftHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/itemtypes/42/fields")
+            ? Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = true } } })
+            : Json(new { data = new[] { new { id = 42, category = "TEST_CASE" } } }));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            Service(handler).CreateStructuredDraftTestCaseAsync(42, 501, 42, "Verify", "Text",
+                [new("Act", "Expect", "")]));
         Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
     }
 

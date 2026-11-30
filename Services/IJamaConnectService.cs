@@ -89,6 +89,11 @@ namespace TestCaseEditorApp.Services
             IReadOnlyList<int> requirementIds, CancellationToken cancellationToken = default);
         Task<int> CreateDraftTestCaseAsync(int projectId, int containerId, int itemTypeId,
             string name, string description, CancellationToken cancellationToken = default);
+        Task ValidateStructuredTestCaseTypeAsync(int projectId, int itemTypeId, CancellationToken cancellationToken = default);
+        Task ValidateExistingDraftTestCaseAsync(int projectId, int containerId, int itemTypeId,
+            int testCaseId, CancellationToken cancellationToken = default);
+        Task<int> CreateStructuredDraftTestCaseAsync(int projectId, int containerId, int itemTypeId,
+            string name, string description, IReadOnlyList<JamaDraftStep> steps, CancellationToken cancellationToken = default);
         Task LinkDraftTestCaseAsync(int projectId, int requirementId, int testCaseId,
             int relationshipTypeId, CancellationToken cancellationToken = default);
 

@@ -1857,7 +1857,7 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <StackPanel Grid.Row="3" Margin="0,8" IsEnabled="{Binding CanEditDraftSelection}">
-                    <TextBlock Text="Choose values read from the project. Sets must accept the selected item type."
+                    <TextBlock Text="Choose a Test Case type and an existing destination using its project-tree path."
                                Foreground="{StaticResource Brush.Text.Secondary}"/>
                     <Grid Margin="0,4">
                         <Grid.ColumnDefinitions>
@@ -1868,7 +1868,7 @@
                             <ComboBox ItemsSource="{Binding DraftItemTypes}" SelectedItem="{Binding SelectedDraftItemType}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                            <TextBlock Text="Existing destination set" Foreground="{StaticResource Brush.Text.Primary}"/>
+                            <TextBlock Text="Existing destination path" Foreground="{StaticResource Brush.Text.Primary}"/>
                             <ComboBox ItemsSource="{Binding DraftContainers}" SelectedItem="{Binding SelectedDraftContainer}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
