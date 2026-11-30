@@ -132,6 +132,80 @@ public class JamaDraftPublicationTests
     }
 
     [TestMethod]
+    public async Task ContainerCreation_CreatesExplicitFolderAtSelectedRoot()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post) return Json(new { meta = new { id = 778 } });
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[]
+                {
+                    new { id = 42, category = "TEST_CASE", display = "Test Case" },
+                    new { id = 55, category = "SECTION", display = "Folder" }
+                } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = false } } });
+            if (path.EndsWith("/itemtypes/55/fields"))
+                return Json(new { data = new[] { new { name = "name", fieldType = "STRING", required = true, readOnly = false } } });
+            return Json(new { data = Array.Empty<object>() });
+        });
+
+        var result = await Service(handler).CreateDraftContainerAsync(
+            new JamaCreateContainerRequest(42, 0, 55, 42, "Folder", null, null, null));
+
+        Assert.AreEqual(778, result);
+        using var body = JsonDocument.Parse(handler.Calls.Single(call => call.Method == HttpMethod.Post).Body!);
+        Assert.IsFalse(body.RootElement.TryGetProperty("location", out _));
+        Assert.AreEqual(55, body.RootElement.GetProperty("itemType").GetInt32());
+        Assert.AreEqual("Folder", body.RootElement.GetProperty("fields").GetProperty("name").GetString());
+    }
+
+    [TestMethod]
+    public async Task ContainerCreation_RequiresExplicitLookupAndUsesChosenProjectParentAndType()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post) return Json(new { meta = new { id = 777 } });
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[]
+                {
+                    new { id = 42, category = "TEST_CASE", display = "Test Case" },
+                    new { id = 53, category = "COMPONENT", display = "Component" },
+                    new { id = 54, category = "SET", display = "Set" }
+                } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = false } } });
+            if (path.EndsWith("/itemtypes/54/fields"))
+                return Json(new { data = new[]
+                {
+                    new { name = "name", fieldType = "STRING", required = true, readOnly = false, pickList = (int?)null },
+                    new { name = "setKey", fieldType = "STRING", required = true, readOnly = false, pickList = (int?)null },
+                    new { name = "export", fieldType = "LOOKUP", required = true, readOnly = false, pickList = (int?)8 }
+                } });
+            if (path.EndsWith("/picklists/8/options"))
+                return Json(new { data = new[] { new { id = 9, name = "Option" } } });
+            return Json(new { data = new[] { new { id = 2, itemType = 53, fields = new { name = "System" } } } });
+        });
+        var service = Service(handler);
+        var options = await service.GetDraftContainerCreationOptionsAsync(42);
+        Assert.AreEqual("System", options.Parents.Single(parent => parent.Id == 2).Name);
+        Assert.AreEqual("export", options.Kinds.Single().RequiredLookupField);
+        var missing = new JamaCreateContainerRequest(42, 2, 54, 42, "Cases", "CASE", "export", null);
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => service.CreateDraftContainerAsync(missing));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+
+        var valid = missing with { LookupOptionId = 9 };
+        Assert.AreEqual(777, await service.CreateDraftContainerAsync(valid));
+        using var body = JsonDocument.Parse(handler.Calls.Single(call => call.Method == HttpMethod.Post).Body!);
+        Assert.AreEqual(2, body.RootElement.GetProperty("location").GetProperty("parent").GetInt32());
+        Assert.AreEqual(42, body.RootElement.GetProperty("childItemType").GetInt32());
+        Assert.AreEqual("CASE", body.RootElement.GetProperty("fields").GetProperty("setKey").GetString());
+        Assert.AreEqual(9, body.RootElement.GetProperty("fields").GetProperty("export").GetInt32());
+    }
+
+    [TestMethod]
     public async Task Discovery_ShowsProjectPathAndExcludesVerificationCases()
     {
         var handler = new DraftHandler(request =>

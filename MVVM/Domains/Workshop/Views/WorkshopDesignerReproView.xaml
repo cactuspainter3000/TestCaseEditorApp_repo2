@@ -1880,6 +1880,31 @@
                         <Button Content="4) Preview Selected Draft Publication" Command="{Binding PreviewDraftPublicationCommand}" Padding="8,4" Margin="0,0,8,0"/>
                         <Button Content="5) Publish Previewed Drafts to Jama" Command="{Binding PublishDraftsCommand}" Padding="8,4"/>
                     </WrapPanel>
+                    <Expander Header="Create a Jama folder or test-case set" Margin="0,6,0,0">
+                      <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="First choose a Test Case type above. Select a parent and enter all required values; creation changes Jama."
+                                       TextWrapping="Wrap" Foreground="{StaticResource Brush.Text.Secondary}"/>
+                            <Button Content="Load folder/set creation options" Command="{Binding LoadDraftContainerCreationOptionsCommand}"
+                                    HorizontalAlignment="Left" Padding="8,4" Margin="0,4"/>
+                            <TextBlock Text="Parent location" Foreground="{StaticResource Brush.Text.Primary}"/>
+                            <ComboBox ItemsSource="{Binding DraftContainerParents}" SelectedItem="{Binding SelectedDraftContainerParent}"/>
+                            <TextBlock Text="Folder or set type" Foreground="{StaticResource Brush.Text.Primary}"/>
+                            <ComboBox ItemsSource="{Binding DraftContainerKinds}" SelectedItem="{Binding SelectedDraftContainerKind}"/>
+                            <TextBlock Text="Name" Foreground="{StaticResource Brush.Text.Primary}"/>
+                            <TextBox Text="{Binding DraftContainerName, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock Text="Set key (required for sets)" Foreground="{StaticResource Brush.Text.Primary}"/>
+                            <TextBox Text="{Binding DraftContainerSetKey, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock Text="{Binding DraftContainerLookupLabel}" Foreground="{StaticResource Brush.Text.Primary}"/>
+                            <ComboBox ItemsSource="{Binding DraftContainerLookupOptions}" SelectedItem="{Binding SelectedDraftContainerLookup}"/>
+                            <WrapPanel Margin="0,4">
+                                <Button Content="Preview folder/set creation" Command="{Binding PreviewDraftContainerCreationCommand}" Padding="8,4" Margin="0,0,8,0"/>
+                                <Button Content="Create previewed folder/set in Jama" Command="{Binding ConfirmDraftContainerCreationCommand}" Padding="8,4"/>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding DraftContainerCreationPreview}" TextWrapping="Wrap" Foreground="{StaticResource Brush.Text.Primary}"/>
+                        </StackPanel>
+                      </ScrollViewer>
+                    </Expander>
                 </StackPanel>
                 <TextBlock Grid.Row="4" Text="{Binding DraftWorkflowStatus}" TextWrapping="Wrap" Margin="0,4"
                            Foreground="{StaticResource Brush.Accent.Primary}"/>

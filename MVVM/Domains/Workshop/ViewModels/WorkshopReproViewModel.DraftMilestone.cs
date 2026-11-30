@@ -69,6 +69,9 @@ public partial class WorkshopReproViewModel
         ClearDraftRequirementSelectionCommand.NotifyCanExecuteChanged();
         GenerateSelectedDraftsCommand.NotifyCanExecuteChanged();
         LoadDraftDestinationsCommand.NotifyCanExecuteChanged();
+        LoadDraftContainerCreationOptionsCommand.NotifyCanExecuteChanged();
+        PreviewDraftContainerCreationCommand.NotifyCanExecuteChanged();
+        ConfirmDraftContainerCreationCommand.NotifyCanExecuteChanged();
         PreviewDraftPublicationCommand.NotifyCanExecuteChanged();
         PublishDraftsCommand.NotifyCanExecuteChanged();
     }

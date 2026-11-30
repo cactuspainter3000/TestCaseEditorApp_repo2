@@ -46,6 +46,61 @@ public class WorkshopDraftMilestoneTests
     public void Cleanup() => File.Delete(_path);
 
     [TestMethod]
+    public async Task ContainerCreation_UnconfirmedOutcomeBlocksRepeatedCreation()
+    {
+        var vm = Create();
+        _jama.Setup(j => j.GetDraftContainerCreationOptionsAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JamaContainerCreationOptions([new(10, "System")],
+                [new(55, "Folder", "SECTION", null, [])]));
+        await vm.LoadDraftDestinationsCommand.ExecuteAsync(null);
+        vm.SelectedDraftItemType = vm.DraftItemTypes.Single();
+        await vm.LoadDraftContainerCreationOptionsCommand.ExecuteAsync(null);
+        vm.SelectedDraftContainerParent = vm.DraftContainerParents.Single();
+        vm.SelectedDraftContainerKind = vm.DraftContainerKinds.Single();
+        vm.DraftContainerName = "Folder";
+        vm.PreviewDraftContainerCreationCommand.Execute(null);
+        _jama.Setup(j => j.CreateDraftContainerAsync(It.IsAny<JamaCreateContainerRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Response lost"));
+        await vm.ConfirmDraftContainerCreationCommand.ExecuteAsync(null);
+
+        vm.PreviewDraftContainerCreationCommand.Execute(null);
+        await vm.ConfirmDraftContainerCreationCommand.ExecuteAsync(null);
+
+        _jama.Verify(j => j.CreateDraftContainerAsync(It.IsAny<JamaCreateContainerRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.IsTrue(string.IsNullOrEmpty(vm.DraftContainerCreationPreview));
+    }
+
+    [TestMethod]
+    public async Task ContainerCreation_RequiresPreviewAndExplicitLookup()
+    {
+        var vm = Create();
+        _jama.Setup(j => j.GetDraftContainerCreationOptionsAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JamaContainerCreationOptions([new(10, "System")],
+                [new(54, "Set", "SET", "export", [new(9, "Option")])]));
+        await vm.LoadDraftDestinationsCommand.ExecuteAsync(null);
+        vm.SelectedDraftItemType = vm.DraftItemTypes.Single();
+        await vm.LoadDraftContainerCreationOptionsCommand.ExecuteAsync(null);
+        vm.SelectedDraftContainerParent = vm.DraftContainerParents.Single();
+        vm.SelectedDraftContainerKind = vm.DraftContainerKinds.Single();
+        vm.DraftContainerName = "Cases";
+        vm.DraftContainerSetKey = "CASE";
+        vm.PreviewDraftContainerCreationCommand.Execute(null);
+        Assert.IsTrue(string.IsNullOrEmpty(vm.DraftContainerCreationPreview));
+        await vm.ConfirmDraftContainerCreationCommand.ExecuteAsync(null);
+        _jama.Verify(j => j.CreateDraftContainerAsync(It.IsAny<JamaCreateContainerRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        vm.SelectedDraftContainerLookup = vm.DraftContainerLookupOptions.Single();
+        vm.PreviewDraftContainerCreationCommand.Execute(null);
+        StringAssert.Contains(vm.DraftContainerCreationPreview, "Cases");
+        _jama.Setup(j => j.CreateDraftContainerAsync(It.IsAny<JamaCreateContainerRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(777);
+        await vm.ConfirmDraftContainerCreationCommand.ExecuteAsync(null);
+        _jama.Verify(j => j.CreateDraftContainerAsync(It.Is<JamaCreateContainerRequest>(r =>
+            r.ParentId == 10 && r.LookupOptionId == 9 && r.SetKey == "CASE"), It.IsAny<CancellationToken>()), Times.Once);
+        StringAssert.Contains(vm.DraftWorkflowStatus, "777");
+    }
+
+    [TestMethod]
     public async Task SchemaExport_SavesLocalIndexUsingExistingJamaService()
     {
         var exportPath = _path + ".schema.json";

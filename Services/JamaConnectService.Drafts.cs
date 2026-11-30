@@ -29,32 +29,33 @@ public partial class JamaConnectService
             .Select(type => new JamaDraftOption(type.GetProperty("id").GetInt32(),
                 GetStringProperty(type, "display") ?? "Unnamed case type")).ToList();
         var byId = items.ToDictionary(item => item.GetProperty("id").GetInt32());
-        string ItemPath(JsonElement item)
-        {
-            var names = new List<string>();
-            var seen = new HashSet<int>();
-            while (true)
-            {
-                var id = item.GetProperty("id").GetInt32();
-                if (!seen.Add(id)) throw new InvalidDataException("Jama returned a cyclic project hierarchy.");
-                var name = item.TryGetProperty("fields", out var fields) ? GetStringProperty(fields, "name") : null;
-                names.Add(string.IsNullOrWhiteSpace(name) ? $"Item {id}" : name);
-                var parent = GetSchemaParentId(item);
-                if (parent == null) break;
-                if (!byId.TryGetValue(parent.Value, out item))
-                    throw new InvalidDataException("Jama project hierarchy is incomplete; reload destinations.");
-            }
-            names.Reverse();
-            return string.Join(" > ", names);
-        }
         var containers = items.Where(item => item.TryGetProperty("childItemType", out var child) &&
                 child.TryGetInt32(out var id) &&
                 caseTypes.Any(type => type.Id == id))
             .Select(item => new JamaDraftOption(item.GetProperty("id").GetInt32(),
-                ItemPath(item),
+                GetDraftItemPath(item, byId),
                 item.GetProperty("childItemType").GetInt32())).ToList();
         return new JamaDraftOptions(caseTypes, containers, relationships.Select(type =>
             new JamaDraftOption(type.GetProperty("id").GetInt32(), GetStringProperty(type, "name") ?? "Unnamed relationship")).ToList());
+    }
+
+    private static string GetDraftItemPath(JsonElement item, IReadOnlyDictionary<int, JsonElement> byId)
+    {
+        var names = new List<string>();
+        var seen = new HashSet<int>();
+        while (true)
+        {
+            var id = item.GetProperty("id").GetInt32();
+            if (!seen.Add(id)) throw new InvalidDataException("Jama returned a cyclic project hierarchy.");
+            var name = item.TryGetProperty("fields", out var fields) ? GetStringProperty(fields, "name") : null;
+            names.Add(string.IsNullOrWhiteSpace(name) ? $"Item {id}" : name);
+            var parent = GetSchemaParentId(item);
+            if (parent == null) break;
+            if (!byId.TryGetValue(parent.Value, out item))
+                throw new InvalidDataException("Jama project hierarchy is incomplete; reload destinations.");
+        }
+        names.Reverse();
+        return string.Join(" > ", names);
     }
 
     public async Task ValidateStructuredTestCaseTypeAsync(int projectId, int itemTypeId, CancellationToken cancellationToken = default)
