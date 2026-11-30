@@ -1,7 +1,9 @@
 namespace TestCaseEditorApp.Services;
 
-public sealed record JamaSchemaField(string Name, string? Label, string? Type, bool? Required, int? PicklistId);
-public sealed record JamaSchemaType(int Id, string? Name, string? Display, IReadOnlyList<JamaSchemaField> Fields);
+public sealed record JamaSchemaField(string Name, string? Label, string? Type, bool? Required, int? PicklistId,
+    bool? ReadOnly = null, bool? ReadOnlyAllowApiOverwrite = null, string? TextType = null);
+public sealed record JamaSchemaType(int Id, string? Name, string? Display, IReadOnlyList<JamaSchemaField> Fields,
+    string? Category = null, string? TypeKey = null);
 public sealed record JamaSchemaNode(int Id, int? ItemType, int? ChildItemType, int? ParentId);
 public sealed record JamaSchemaRelationship(int Id, string? Name);
 public sealed record JamaSchemaPicklistOption(int Id, string? Name, bool? IsDefault);

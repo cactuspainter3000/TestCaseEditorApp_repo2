@@ -10,6 +10,59 @@ namespace TestCaseEditorApp.Tests;
 public class JamaDraftPublicationTests
 {
     [TestMethod]
+    public async Task SchemaIndex_UsesEmbeddedItemTypeFieldsWhenFieldEndpointReturns405()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[] { new { id = 42, display = "Test Case", category = "TEST_CASE", typeKey = "TC" } } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+            if (path.EndsWith("/itemtypes/42"))
+                return Json(new { data = new { fields = new[]
+                {
+                    new { name = "testCaseSteps", label = "Steps", fieldType = "STEPS", required = true, readOnly = false, pickList = (int?)null },
+                    new { name = "status", label = "Status", fieldType = "LOOKUP", required = false, readOnly = false, pickList = (int?)8 }
+                } } });
+            if (path.EndsWith("/picklists/8/options"))
+                return Json(new { data = new[] { new { id = 9, name = "Draft" } } });
+            return Json(new { data = Array.Empty<object>() });
+        });
+
+        var index = await Service(handler).GetProjectSchemaIndexAsync(42);
+
+        var type = index.ItemTypes.Single();
+        Assert.AreEqual("TEST_CASE", type.Category);
+        Assert.AreEqual("STEPS", type.Fields.Single(field => field.Name == "testCaseSteps").Type);
+        Assert.AreEqual(true, type.Fields.Single(field => field.Name == "testCaseSteps").Required);
+        Assert.AreEqual(false, type.Fields.Single(field => field.Name == "testCaseSteps").ReadOnly);
+        Assert.AreEqual("Draft", index.Picklists.Single().Options.Single().Name);
+        Assert.IsFalse(index.Issues.Any(issue => issue.Section == "Item type 42 fields"));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task SchemaIndex_ReportsMissingEmbeddedFieldsWithoutClaimingCompleteMetadata()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[] { new { id = 42, display = "Test Case" } } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+            if (path.EndsWith("/itemtypes/42")) return Json(new { data = new { id = 42 } });
+            return Json(new { data = Array.Empty<object>() });
+        });
+
+        var index = await Service(handler).GetProjectSchemaIndexAsync(42);
+
+        Assert.AreEqual(0, index.ItemTypes.Single().Fields.Count);
+        Assert.IsTrue(index.Issues.Any(issue => issue.Section == "Item type 42 fields"));
+    }
+
+    [TestMethod]
     public async Task SchemaIndex_CollectsProjectMetadataAndShapesWithoutItemValuesOrWrites()
     {
         var handler = new DraftHandler(request =>

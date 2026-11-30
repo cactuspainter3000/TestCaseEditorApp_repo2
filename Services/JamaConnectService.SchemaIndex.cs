@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Net;
 using System.Text.Json;
 
 namespace TestCaseEditorApp.Services;
@@ -36,14 +37,16 @@ public partial class JamaConnectService
                     fields.Add(new JamaSchemaField(name, GetStringProperty(field, "label") ?? GetStringProperty(field, "display"),
                         GetStringProperty(field, "fieldType") ?? GetStringProperty(field, "dataType") ?? GetStringProperty(field, "type"),
                         ReadSchemaBoolean(field, "required") ?? ReadSchemaBoolean(field, "isRequired"),
-                        picklistId));
+                        picklistId, ReadSchemaBoolean(field, "readOnly"), ReadSchemaBoolean(field, "readOnlyAllowApiOverwrite"),
+                        GetStringProperty(field, "textType")));
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException)
             {
                 issues.Add(new JamaSchemaIssue($"Item type {id} fields", ex.Message));
             }
-            indexedTypes.Add(new JamaSchemaType(id, GetStringProperty(type, "name"), GetStringProperty(type, "display"), fields));
+            indexedTypes.Add(new JamaSchemaType(id, GetStringProperty(type, "name"), GetStringProperty(type, "display"), fields,
+                GetStringProperty(type, "category"), GetStringProperty(type, "typeKey")));
         }
 
         var shapes = new Dictionary<string, HashSet<string>>();
@@ -93,6 +96,8 @@ public partial class JamaConnectService
         {
             using var response = await _httpClient.GetAsync(
                 $"{_baseUrl}/rest/v1/itemtypes/{itemTypeId}/fields?startAt={fields.Count}&maxResults={pageSize}", ct);
+            if (fields.Count == 0 && response.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
+                return await ReadEmbeddedSchemaFieldsAsync(itemTypeId, ct);
             response.EnsureSuccessStatusCode();
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
@@ -111,6 +116,17 @@ public partial class JamaConnectService
             else if (count < pageSize) return fields;
             if (fields.Count > 10000) throw new InvalidDataException("Field metadata pagination exceeded the safety limit.");
         }
+    }
+
+    private async Task<List<JsonElement>> ReadEmbeddedSchemaFieldsAsync(int itemTypeId, CancellationToken ct)
+    {
+        using var response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/itemtypes/{itemTypeId}", ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        if (!TryExtractFieldsPayloadFromItemType(doc.RootElement, out var fieldsJson))
+            throw new InvalidDataException($"Item type {itemTypeId} did not expose field definitions in its metadata.");
+        using var fields = JsonDocument.Parse(fieldsJson);
+        return fields.RootElement.GetProperty("data").EnumerateArray().Select(field => field.Clone()).ToList();
     }
 
     private static bool? ReadSchemaBoolean(JsonElement element, string name) =>
