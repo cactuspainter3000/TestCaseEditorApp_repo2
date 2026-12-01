@@ -21,7 +21,7 @@ public partial class JamaConnectService
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(projectId);
         await EnsureDraftAuthenticationAsync();
-        var types = await ReadDraftPagesAsync($"projects/{projectId}/itemtypes", cancellationToken);
+        var types = await ReadDraftProjectTypesAsync(projectId, cancellationToken);
         var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
         var relationships = await ReadDraftPagesAsync("relationshiptypes", cancellationToken);
         var caseTypes = types.Where(type =>
@@ -37,6 +37,24 @@ public partial class JamaConnectService
                 item.GetProperty("childItemType").GetInt32())).ToList();
         return new JamaDraftOptions(caseTypes, containers, relationships.Select(type =>
             new JamaDraftOption(type.GetProperty("id").GetInt32(), GetStringProperty(type, "name") ?? "Unnamed relationship")).ToList());
+    }
+
+    private async Task<List<JsonElement>> ReadDraftProjectTypesAsync(int projectId, CancellationToken ct)
+    {
+        var types = await ReadDraftPagesAsync($"projects/{projectId}/itemtypes", ct);
+        for (var index = 0; index < types.Count; index++)
+        {
+            if (!string.IsNullOrWhiteSpace(GetStringProperty(types[index], "category"))) continue;
+            var id = types[index].GetProperty("id").GetInt32();
+            using var response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/itemtypes/{id}", ct);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (!document.RootElement.TryGetProperty("data", out var detail) ||
+                detail.ValueKind != JsonValueKind.Object || GetIntProperty(detail, "id") != id)
+                throw new InvalidDataException($"Jama returned invalid metadata for item type {id}.");
+            types[index] = detail.Clone();
+        }
+        return types;
     }
 
     private static string GetDraftItemPath(JsonElement item, IReadOnlyDictionary<int, JsonElement> byId)
@@ -61,7 +79,7 @@ public partial class JamaConnectService
     public async Task ValidateStructuredTestCaseTypeAsync(int projectId, int itemTypeId, CancellationToken cancellationToken = default)
     {
         await EnsureDraftAuthenticationAsync();
-        var types = await ReadDraftPagesAsync($"projects/{projectId}/itemtypes", cancellationToken);
+        var types = await ReadDraftProjectTypesAsync(projectId, cancellationToken);
         var type = types.SingleOrDefault(type => GetIntProperty(type, "id") == itemTypeId);
         if (type.ValueKind != JsonValueKind.Object ||
             !string.Equals(GetStringProperty(type, "category"), "TEST_CASE", StringComparison.OrdinalIgnoreCase))

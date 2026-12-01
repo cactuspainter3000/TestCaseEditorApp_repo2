@@ -254,6 +254,7 @@ public partial class WorkshopReproViewModel
         DraftRelationshipTypes.Clear();
         SelectedDraftItemType = SelectedDraftContainer = SelectedDraftRelationshipType = null;
         _draftOptionsIdentity = null;
+        DraftWorkflowStatus = "Reading Jama Test Case types and destination paths...";
         try
         {
             var workspace = RequireDraftWorkspace();
@@ -265,8 +266,15 @@ public partial class WorkshopReproViewModel
             foreach (var container in options.Containers) DraftContainers.Add(container);
             foreach (var type in options.RelationshipTypes) DraftRelationshipTypes.Add(type);
             _draftOptionsIdentity = _draftSelectionIdentity;
-            DraftWorkflowStatus = $"Read Jama project {projectId}: {options.Containers.Count} existing compatible destinations. " +
-                "Choose the Test Case type, destination path, and relationship type. No remote changes were made.";
+            DraftWorkflowStatus = options.ItemTypes.Count == 0
+                ? $"Jama project {projectId} returned no item types with category TEST_CASE. " +
+                  "Verify that this is the intended Jama project and that a Test Case type is enabled and accessible. " +
+                  "Verification Cases are not substituted. No remote changes were made."
+                : options.Containers.Count == 0
+                    ? $"Read Jama project {projectId}: {options.ItemTypes.Count} Test Case types, but no compatible existing destinations. " +
+                      "Choose a Test Case type, then load folder/set creation options below. No remote changes were made."
+                    : $"Read Jama project {projectId}: {options.ItemTypes.Count} Test Case types and {options.Containers.Count} existing compatible destinations. " +
+                      "Choose the Test Case type, destination path, and relationship type. No remote changes were made.";
         }
         catch (Exception ex)
         {

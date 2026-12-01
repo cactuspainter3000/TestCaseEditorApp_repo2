@@ -43,6 +43,8 @@ Draft steps and expected results are published to the Test Case's writable struc
 
 Destination discovery and preflight read `childItemType` from the top-level Jama item property, not `fields`. This must match the selected test-case item type before any item is created.
 
+If the project's item-type listing omits a category, destination discovery, folder/set discovery, and Test Case preflight read that type's full metadata before classifying it. They never infer Test Case capability from a name or substitute Verification Cases. Status appears directly below the delivery buttons and distinguishes no accessible Test Case types from no compatible existing destinations; it includes the Jama project ID for checking the saved project association.
+
 **Schema inventory:** **Export Jama Schema Index** in Draft Test Case Delivery uses the existing Jama connection to read the current project's item types, field definitions, referenced picklist options, item IDs and parent links, observed field-value shapes, and organization relationship types. It saves JSON locally and performs no Jama writes. It does not record item field values, but contains internal IDs, schema labels, option names and JSON property names; review and sanitize it before sharing. Unavailable field and picklist metadata is recorded under `Issues`; project-specific relationship rules are not yet indexed. The index is diagnostic only and does not change publication behavior.
 
 Some Jama installations return 405 for the item-type fields endpoint. The indexer then reads field definitions embedded in the item-type metadata response, including field type, required and read-only flags; inaccessible or missing definitions remain explicit issues.

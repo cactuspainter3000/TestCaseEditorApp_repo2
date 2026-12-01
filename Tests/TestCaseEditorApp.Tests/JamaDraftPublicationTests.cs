@@ -10,6 +10,63 @@ namespace TestCaseEditorApp.Tests;
 public class JamaDraftPublicationTests
 {
     [TestMethod]
+    public async Task Discovery_ResolvesMissingCategoriesForDestinationsPreflightAndContainerCreation()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[]
+                {
+                    new { id = 42, display = "Test Case" },
+                    new { id = 194, display = "Verification Case" },
+                    new { id = 55, display = "Folder" }
+                } });
+            if (path.EndsWith("/itemtypes/42"))
+                return Json(new { data = new { id = 42, display = "Test Case", category = "TEST_CASE" } });
+            if (path.EndsWith("/itemtypes/194"))
+                return Json(new { data = new { id = 194, display = "Verification Case", category = (string?)null } });
+            if (path.EndsWith("/itemtypes/55"))
+                return Json(new { data = new { id = 55, display = "Folder", category = "SECTION" } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = false } } });
+            if (path.EndsWith("/itemtypes/55/fields"))
+                return Json(new { data = new[] { new { name = "name", fieldType = "STRING", required = true, readOnly = false } } });
+            if (path.EndsWith("/relationshiptypes"))
+                return Json(new { data = new[] { new { id = 7, name = "traces" } } });
+            return Json(new { data = new[]
+            {
+                new { id = 501, itemType = 55, childItemType = 42, fields = new { name = "Cases" } },
+                new { id = 502, itemType = 55, childItemType = 194, fields = new { name = "Verification" } }
+            } });
+        });
+        var service = Service(handler);
+
+        var options = await service.GetDraftPublicationOptionsAsync(42);
+        await service.ValidateStructuredTestCaseTypeAsync(42, 42);
+        var creationOptions = await service.GetDraftContainerCreationOptionsAsync(42);
+
+        Assert.AreEqual(42, options.ItemTypes.Single().Id);
+        Assert.AreEqual(501, options.Containers.Single().Id);
+        Assert.AreEqual(7, options.RelationshipTypes.Single().Id);
+        Assert.AreEqual(55, creationOptions.Kinds.Single().Id);
+        Assert.IsTrue(creationOptions.Parents.Any(parent => parent.Id == 501));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task Discovery_ReportsInaccessibleTypeMetadataInsteadOfReturningEmptyOptions()
+    {
+        var handler = new DraftHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/projects/42/itemtypes")
+                ? Json(new { data = new[] { new { id = 42, display = "Test Case" } } })
+                : new HttpResponseMessage(HttpStatusCode.Forbidden));
+
+        await Assert.ThrowsExceptionAsync<HttpRequestException>(() => Service(handler).GetDraftPublicationOptionsAsync(42));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
     public async Task SchemaIndex_UsesEmbeddedItemTypeFieldsWhenFieldEndpointReturns405()
     {
         var handler = new DraftHandler(request =>

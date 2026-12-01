@@ -1833,6 +1833,8 @@
                         <Button Content="Export Jama Schema Index" Command="{Binding ExportJamaSchemaIndexCommand}" Margin="0,0,8,6" Padding="8,4"
                                 ToolTip="Read project metadata and export a local JSON index; does not change Jama."/>
                     </WrapPanel>
+                    <TextBlock Text="{Binding DraftWorkflowStatus}" TextWrapping="Wrap" Margin="0,4"
+                               Foreground="{StaticResource Brush.Accent.Primary}"/>
                 </StackPanel>
                 <WrapPanel Grid.Row="1" Margin="0,4">
                     <Button Content="Select All" Command="{Binding SelectAllDraftRequirementsCommand}" Margin="0,0,8,0" Padding="8,4"/>
@@ -1906,8 +1908,6 @@
                       </ScrollViewer>
                     </Expander>
                 </StackPanel>
-                <TextBlock Grid.Row="4" Text="{Binding DraftWorkflowStatus}" TextWrapping="Wrap" Margin="0,4"
-                           Foreground="{StaticResource Brush.Accent.Primary}"/>
                 <TextBox Grid.Row="5" Text="{Binding DraftPublicationPreview, Mode=OneWay}" IsReadOnly="True"
                          TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                          Background="{StaticResource Brush.Background.Header}" Foreground="{StaticResource Brush.Text.Primary}"/>

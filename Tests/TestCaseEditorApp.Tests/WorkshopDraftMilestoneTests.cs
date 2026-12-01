@@ -45,6 +45,26 @@ public class WorkshopDraftMilestoneTests
     [TestCleanup]
     public void Cleanup() => File.Delete(_path);
 
+    [DataTestMethod]
+    [DataRow(false, "no item types with category TEST_CASE")]
+    [DataRow(true, "no compatible existing destinations")]
+    public async Task DestinationDiscovery_ExplainsEmptyChoicesWithProjectId(bool hasTestCaseType, string expectedMessage)
+    {
+        _jama.Setup(j => j.GetDraftPublicationOptionsAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new JamaDraftOptions(hasTestCaseType ? [new(194, "Test Case")] : [], [], [new(7, "traces")]));
+        var vm = Create();
+
+        await vm.LoadDraftDestinationsCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(vm.DraftWorkflowStatus, "project 42");
+        StringAssert.Contains(vm.DraftWorkflowStatus, expectedMessage);
+        Assert.AreEqual(hasTestCaseType ? 1 : 0, vm.DraftItemTypes.Count);
+        Assert.AreEqual(0, vm.DraftContainers.Count);
+        Assert.AreEqual(1, vm.DraftRelationshipTypes.Count);
+        Assert.IsNull(vm.SelectedDraftItemType);
+        Assert.IsFalse(vm.IsDraftWorkflowBusy);
+    }
+
     [TestMethod]
     public async Task ContainerCreation_UnconfirmedOutcomeBlocksRepeatedCreation()
     {

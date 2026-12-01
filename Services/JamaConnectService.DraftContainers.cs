@@ -12,7 +12,7 @@ public partial class JamaConnectService
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(projectId);
         await EnsureDraftAuthenticationAsync();
-        var types = await ReadDraftPagesAsync($"projects/{projectId}/itemtypes", cancellationToken);
+        var types = await ReadDraftProjectTypesAsync(projectId, cancellationToken);
         var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
         var categories = types.ToDictionary(type => type.GetProperty("id").GetInt32(),
             type => GetStringProperty(type, "category"));
