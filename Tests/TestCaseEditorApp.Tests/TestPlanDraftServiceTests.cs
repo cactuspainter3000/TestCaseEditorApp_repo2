@@ -38,6 +38,15 @@ public class TestPlanDraftServiceTests
         Assert.AreEqual(before, JsonSerializer.Serialize(sources));
         Assert.IsNull(draft.ReviewedUtc);
         StringAssert.Contains(prompts[1], "\"name\":\"Functional\"");
+        foreach (var prompt in prompts)
+        {
+            using var cases = JsonDocument.Parse(prompt.Split("Cases in this batch:\n")[1]);
+            var keys = cases.RootElement.EnumerateArray().Select(source => source.GetProperty("Key").GetString()).ToArray();
+            var instructions = prompt.Split("Existing catalog:")[0];
+            StringAssert.Contains(instructions, "\"caseKeys\":" + JsonSerializer.Serialize(keys));
+            if (!keys.Contains("C1")) Assert.IsFalse(instructions.Contains("\"C1\""));
+        }
+        Assert.IsFalse(prompts[0].Contains("\"planKey\":\"P1\""));
     }
 
     [DataTestMethod]
@@ -46,7 +55,7 @@ public class TestPlanDraftServiceTests
     [DataRow("malformed")]
     [DataRow("unknown-plan")]
     [DataRow("unknown-group")]
-    public async Task Generation_RejectsInvalidCoverageOrJson(string kind)
+    public async Task Generation_RejectsInvalidResponsesAfterBoundedCorrectionAttempts(string kind)
     {
         var llm = new Mock<IAnythingLLMService>();
         var response = kind switch
@@ -60,13 +69,63 @@ public class TestPlanDraftServiceTests
         llm.Setup(service => service.SendChatMessageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(response);
 
-        try
+        var error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+            new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")], _ => { }, default));
+
+        StringAssert.Contains(error.Message, "after 3 requests");
+        StringAssert.Contains(error.Message, "Requested case keys: C1, C2.");
+        StringAssert.Contains(error.Message, "No proposal was saved.");
+        if (kind == "unknown") StringAssert.Contains(error.Message, "unknown case key \"C999\"");
+        if (kind == "duplicate") StringAssert.Contains(error.Message, "repeated case key C1");
+        llm.Verify(service => service.SendChatMessageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+    }
+
+    [DataTestMethod]
+    [DataRow("unknown")]
+    [DataRow("duplicate")]
+    [DataRow("conflicting-groups")]
+    [DataRow("number")]
+    public async Task Generation_CorrectsRejectedResponseWithoutLeakingItsCatalogOrAssignments(string kind)
+    {
+        var invalidResponse = kind switch
         {
-            await new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")], _ => { }, default);
-            Assert.Fail("Invalid planning output was accepted.");
-        }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException) { }
-        llm.Verify(service => service.SendChatMessageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+            "unknown" => Proposal(["C1", "C999"]),
+            "duplicate" => Proposal(["C1", "C1", "C2"]),
+            "conflicting-groups" => """{"plans":[{"name":"Functional","objective":"Verify behavior","prerequisites":"Review setup","groups":[{"name":"Warnings","rationale":"Shared behavior","caseKeys":["C1"]},{"name":"Other","rationale":"Different setup","caseKeys":["C1","C2"]}]}]}""",
+            _ => """{"plans":[{"name":"Functional","objective":"Verify behavior","prerequisites":"Review setup","groups":[{"name":"Warnings","rationale":"Shared behavior","caseKeys":["C1",7]}]}]}"""
+        };
+        var expectedError = kind switch
+        {
+            "unknown" => "unknown case key",
+            "number" => "Number case key",
+            _ => "repeated case key"
+        };
+        var prompts = new List<string>();
+        var progress = new List<string>();
+        var llm = new Mock<IAnythingLLMService>();
+        llm.Setup(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string prompt, CancellationToken _) =>
+            {
+                prompts.Add(prompt);
+                return prompts.Count == 1 ? invalidResponse : Proposal(["C1", "C2"]);
+            });
+        var sources = new[] { Source("C1"), Source("C2") };
+        var before = JsonSerializer.Serialize(sources);
+
+        var draft = await new TestPlanDraftService(llm.Object).GenerateAsync("approved", sources, progress.Add, default);
+
+        Assert.AreEqual(2, prompts.Count);
+        StringAssert.Contains(prompts[1], "previous response was rejected in full");
+        StringAssert.Contains(prompts[1], expectedError);
+        StringAssert.Contains(progress[1], "AI response rejected");
+        using var catalog = JsonDocument.Parse(prompts[1].Split("Existing catalog:")[1].Split("\nRequired case keys")[0]);
+        Assert.AreEqual(0, catalog.RootElement.GetArrayLength());
+        Assert.IsTrue(prompts.All(prompt => prompt.Length <= TestPlanDraftService.MaxPromptCharacters));
+        Assert.AreEqual(1, draft.Plans.Count);
+        Assert.AreEqual(1, draft.Groups.Count);
+        CollectionAssert.AreEqual(new[] { "C1", "C2" }, draft.Assignments.Select(assignment => assignment.CaseKey).ToArray());
+        Assert.AreEqual(before, JsonSerializer.Serialize(sources));
+        TestPlanDraftService.Validate(draft);
     }
 
     [TestMethod]
@@ -134,30 +193,35 @@ public class TestPlanDraftServiceTests
     [DataTestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task Generation_RejectsUnknownOrDuplicateCasesDuringCompletion(bool duplicate)
+    public async Task Generation_CorrectsUnknownOrDuplicateCasesDuringCompletionWithoutRepeatingAcceptedCases(bool duplicate)
     {
         var llm = new Mock<IAnythingLLMService>();
         llm.SetupSequence(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Proposal(["C1"]))
-            .ReturnsAsync(ExistingProposal(duplicate ? ["C2", "C2"] : ["C1", "C2"]));
+            .ReturnsAsync(ExistingProposal(duplicate ? ["C2", "C2"] : ["C1", "C2"]))
+            .ReturnsAsync(ExistingProposal(["C2"]));
 
-        await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
-            new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")], _ => { }, default));
+        var draft = await new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")], _ => { }, default);
 
-        llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        CollectionAssert.AreEqual(new[] { "C1", "C2" }, draft.Assignments.Select(assignment => assignment.CaseKey).ToArray());
+        Assert.AreEqual(1, draft.Plans.Count);
+        Assert.AreEqual(1, draft.Groups.Count);
+        llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
     }
 
-    [TestMethod]
-    public async Task Generation_CancellationDuringCompletionProgressPreventsAnotherRequest()
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Generation_CancellationDuringRecoveryProgressPreventsAnotherRequest(bool invalidResponse)
     {
         using var cts = new CancellationTokenSource();
         var llm = new Mock<IAnythingLLMService>();
         llm.Setup(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Proposal(["C1"]));
+            .ReturnsAsync(Proposal(invalidResponse ? ["C1", "C1"] : ["C1"]));
 
         await Assert.ThrowsExceptionAsync<OperationCanceledException>(() =>
             new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")],
-                message => { if (message.Contains("AI omitted")) cts.Cancel(); }, cts.Token));
+                message => { if (message.Contains("AI omitted") || message.Contains("AI response rejected")) cts.Cancel(); }, cts.Token));
 
         llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }

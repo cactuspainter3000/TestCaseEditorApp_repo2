@@ -139,8 +139,10 @@ public class WorkshopTestPlanningTests
         Assert.IsFalse(vm.IsDraftWorkflowBusy);
     }
 
-    [TestMethod]
-    public async Task Planning_CompletionExhaustionKeepsPreviousSavedDraft()
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Planning_RecoveryExhaustionKeepsPreviousSavedDraft(bool invalidResponse)
     {
         _requirements[0].GeneratedTestCases.Add(new() { Id = "TC-2", Name = "Additional warning case" });
         _requirements[1].GeneratedTestCases.Add(new() { Id = "TC-2", Name = "Additional recovery case" });
@@ -151,7 +153,9 @@ public class WorkshopTestPlanningTests
         llm.SetupSequence(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("""{"plans":[{"name":"Functional","objective":"Verify behavior","prerequisites":"Review setup","groups":[{"name":"Warnings","rationale":"Shared behavior","caseKeys":["C1"]}]}]}""")
             .ReturnsAsync("""{"plans":[{"planKey":"P1","groups":[{"groupKey":"G1","caseKeys":["C2"]}]}]}""")
-            .ReturnsAsync("""{"plans":[{"planKey":"P1","groups":[{"groupKey":"G1","caseKeys":["C3"]}]}]}""");
+            .ReturnsAsync(invalidResponse
+                ? """{"plans":[{"planKey":"P1","groups":[{"groupKey":"G1","caseKeys":["C3","C3"]}]}]}"""
+                : """{"plans":[{"planKey":"P1","groups":[{"groupKey":"G1","caseKeys":["C3"]}]}]}""");
         var planning = new TestPlanDraftService(llm.Object);
         _planning.Setup(service => service.GenerateAsync("approved", It.IsAny<IReadOnlyList<TestPlanSourceCase>>(),
             It.IsAny<Action<string>>(), It.IsAny<CancellationToken>()))
@@ -161,7 +165,8 @@ public class WorkshopTestPlanningTests
         await vm.GenerateLocalTestPlanDraftCommand.ExecuteAsync(null);
 
         Assert.AreEqual(before, File.ReadAllText(_path));
-        StringAssert.Contains(vm.TestPlanningStatus, "Missing case keys: C4.");
+        StringAssert.Contains(vm.TestPlanningStatus, invalidResponse ? "AI repeated case key C3" : "Missing case keys: C4.");
+        if (invalidResponse) StringAssert.Contains(vm.TestPlanningStatus, "Requested case keys: C3, C4.");
         Assert.IsFalse(vm.IsDraftWorkflowBusy);
         llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
         _jama.VerifyNoOtherCalls();
