@@ -217,7 +217,7 @@ public class WorkshopDraftMilestoneTests
         var context = new WorkspaceContextService(management.Object, NullLogger<WorkspaceContextService>.Instance);
         var vm = new WorkshopReproViewModel(_mediator.Object, Mock.Of<IWorkspaceDiagnosticsService>(),
             Mock.Of<IFileDialogService>(), Mock.Of<IJamaDocumentParserService>(), context, _jama.Object,
-            _generation.Object, _persistence.Object);
+            _generation.Object, _persistence.Object, Mock.Of<ITestPlanDraftService>());
         var original = context.CurrentWorkspace;
         var saveNumber = 0;
         _persistence.Setup(p => p.Save(_path, It.IsAny<Workspace>()))
@@ -559,7 +559,7 @@ public class WorkshopDraftMilestoneTests
     {
         var vm = new WorkshopReproViewModel(_mediator.Object, Mock.Of<IWorkspaceDiagnosticsService>(),
             _fileDialog.Object, Mock.Of<IJamaDocumentParserService>(), _context.Object, _jama.Object,
-            _generation.Object, _persistence.Object);
+            _generation.Object, _persistence.Object, Mock.Of<ITestPlanDraftService>());
         vm.LoadDraftRequirementsCommand.Execute(null);
         return vm;
     }

@@ -20,6 +20,7 @@ public partial class WorkshopReproViewModel
 
     partial void OnIsGeneratingTestCasesChanged(bool value)
     {
+        NotifyPlanningCommands();
         OnPropertyChanged(nameof(CanEditDraftSelection));
         LoadDraftRequirementsCommand.NotifyCanExecuteChanged();
         ExportJamaSchemaIndexCommand.NotifyCanExecuteChanged();

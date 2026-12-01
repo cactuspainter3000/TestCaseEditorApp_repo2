@@ -104,6 +104,7 @@ namespace TestCaseEditorApp.Services.DependencyInjection
             });
 
             // Workshop Repro ViewModel (SINGLETON - drives WorkshopDesignerReproView)
+            services.AddSingleton<ITestPlanDraftService, TestPlanDraftService>();
             services.AddSingleton<WorkshopReproViewModel>(provider =>
             {
                 var mediator = provider.GetRequiredService<IRequirementsMediator>();
@@ -114,7 +115,8 @@ namespace TestCaseEditorApp.Services.DependencyInjection
                     jamaDocumentParserService, provider.GetRequiredService<IWorkspaceContext>(),
                     provider.GetRequiredService<IJamaConnectService>(),
                     provider.GetRequiredService<TestCaseEditorApp.MVVM.Domains.TestCaseCreation.Services.ITestCaseGenerationService>(),
-                    provider.GetRequiredService<IPersistenceService>());
+                    provider.GetRequiredService<IPersistenceService>(),
+                    provider.GetRequiredService<ITestPlanDraftService>());
             });
 
             // Main ViewModel (TRANSIENT - matches existing app lifecycle)

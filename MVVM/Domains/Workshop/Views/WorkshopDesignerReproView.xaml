@@ -1914,6 +1914,108 @@
                          Background="{StaticResource Brush.Background.Header}" Foreground="{StaticResource Brush.Text.Primary}"/>
             </Grid>
         </TabItem>
+        <TabItem Header="Local Test Planning">
+            <TabItem.Resources>
+                <Style TargetType="DataGrid">
+                    <Setter Property="Background" Value="{StaticResource Brush.Background.Menu}"/>
+                    <Setter Property="RowBackground" Value="{StaticResource Brush.Background.Menu}"/>
+                    <Setter Property="AlternatingRowBackground" Value="{StaticResource Brush.Background.Header}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                </Style>
+            </TabItem.Resources>
+            <Grid Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Local test plans and groups - no Jama publication or execution"
+                               FontWeight="Bold" Foreground="{StaticResource Brush.Accent.Primary}"/>
+                    <TextBlock Text="In Draft Test Case Delivery, load requirements and check the complete scope to organize. Each scoped requirement must have generated cases. Generating replaces the saved proposal only after all batches pass validation."
+                               TextWrapping="Wrap" Foreground="{StaticResource Brush.Text.Secondary}" Margin="0,4"/>
+                    <WrapPanel>
+                        <Button Content="Use Checked Requirement Scope" Command="{Binding LoadPlanningScopeCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Load Saved Planning Draft" Command="{Binding LoadSavedTestPlanDraftCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Generate / Replace Local Proposal" Command="{Binding GenerateLocalTestPlanDraftCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Cancel Planning" Command="{Binding GenerateLocalTestPlanDraftCancelCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding PlanningScopeSummary}" Foreground="{StaticResource Brush.Text.Primary}"/>
+                    <CheckBox Content="All cases for this scope have been generated, and the project's AI model/provider is approved for this data."
+                              IsChecked="{Binding IsPlanningScopeConfirmed}" IsEnabled="{Binding CanEditDraftSelection}"
+                              Foreground="{StaticResource Brush.Text.Primary}" Margin="0,4"/>
+                    <TextBlock Text="{Binding TestPlanningStatus}" TextWrapping="Wrap" Foreground="{StaticResource Brush.Accent.Primary}" Margin="0,4"/>
+                </StackPanel>
+                <WrapPanel Grid.Row="1" Margin="0,4">
+                    <Button Content="Add Plan" Command="{Binding AddLocalPlanCommand}" Padding="8,4" Margin="0,0,8,0"/>
+                    <Button Content="Add Group to Selected Plan" Command="{Binding AddLocalGroupCommand}" Padding="8,4" Margin="0,0,8,0"/>
+                    <Button Content="Reuse Selected Case in Another Plan" Command="{Binding DuplicateLocalAssignmentCommand}" Padding="8,4" Margin="0,0,8,0"/>
+                    <Button Content="Validate Draft" Command="{Binding ValidateLocalTestPlanDraftCommand}" Padding="8,4" Margin="0,0,8,0"/>
+                    <Button Content="Save Reviewed Draft" Command="{Binding SaveReviewedTestPlanDraftCommand}" Padding="8,4"/>
+                </WrapPanel>
+                <TabControl Grid.Row="2" IsEnabled="{Binding CanEditDraftSelection}">
+                    <TabItem Header="Plans">
+                        <DataGrid ItemsSource="{Binding LocalPlanDraft.Plans}" SelectedItem="{Binding SelectedLocalPlan}"
+                                  AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Plan key" Binding="{Binding Key}" IsReadOnly="True" Width="80"/>
+                                <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                                <DataGridTextColumn Header="Objective / scope" Binding="{Binding Objective, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+                                <DataGridTextColumn Header="Prerequisites / needs review" Binding="{Binding Prerequisites, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Groups">
+                        <DataGrid ItemsSource="{Binding LocalPlanDraft.Groups}" SelectedItem="{Binding SelectedLocalGroup}"
+                                  AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Group key" Binding="{Binding Key}" IsReadOnly="True" Width="80"/>
+                                <DataGridTemplateColumn Header="Plan" Width="100">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.LocalPlanDraft.Plans, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                      DisplayMemberPath="Key" SelectedValuePath="Key"
+                                                      SelectedValue="{Binding PlanKey, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Name" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                                <DataGridTextColumn Header="Grouping rationale" Binding="{Binding Rationale, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="Case Assignments">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Enter a group key to move a case. To exclude it, clear its group and enter a reason. Delete duplicate rows with Delete. Row order is case order within each group."
+                                       TextWrapping="Wrap" Foreground="{StaticResource Brush.Text.Secondary}" Margin="0,4"/>
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,4">
+                                <Button Content="Move Selected Case Up" Command="{Binding MoveLocalAssignmentUpCommand}" Padding="8,4" Margin="0,0,8,0"/>
+                                <Button Content="Move Selected Case Down" Command="{Binding MoveLocalAssignmentDownCommand}" Padding="8,4"/>
+                            </WrapPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding SelectedPlanningCaseSummary}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource Brush.Text.Primary}" Margin="0,4"/>
+                            <DataGrid ItemsSource="{Binding LocalPlanDraft.Assignments}" SelectedItem="{Binding SelectedLocalAssignment}"
+                                      AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="True" CanUserSortColumns="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Case key" Binding="{Binding CaseKey}" IsReadOnly="True" Width="90"/>
+                                    <DataGridTextColumn Header="Group key (blank to exclude)" Binding="{Binding GroupKey, UpdateSourceTrigger=PropertyChanged}" Width="180"/>
+                                    <DataGridTextColumn Header="Exclusion reason (only for excluded cases)" Binding="{Binding ExclusionReason, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Source Case Snapshot">
+                        <DataGrid ItemsSource="{Binding LocalPlanDraft.Sources}" AutoGenerateColumns="False" IsReadOnly="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Case key" Binding="{Binding Key}" Width="80"/>
+                                <DataGridTextColumn Header="Local case ID" Binding="{Binding CaseId}" Width="110"/>
+                                <DataGridTextColumn Header="Requirement" Binding="{Binding RequirementName}" Width="*"/>
+                                <DataGridTextColumn Header="Case title" Binding="{Binding Name}" Width="*"/>
+                                <DataGridTextColumn Header="Content" Binding="{Binding Content}" Width="2*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                </TabControl>
+            </Grid>
+        </TabItem>
     </TabControl>
 
 

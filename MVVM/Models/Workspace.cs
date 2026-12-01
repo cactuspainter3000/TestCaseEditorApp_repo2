@@ -13,6 +13,7 @@ namespace TestCaseEditorApp.MVVM.Models
         public DateTime? LastJamaSyncUtc { get; set; }
         public DateTime? LastRagSyncUtc { get; set; }
         public List<Requirement> Requirements { get; set; } = new();
+        public LocalTestPlanDraft? LocalTestPlanDraft { get; set; }
 
         /// <summary>Default Jama Project name to use on export (CSV "Project" column).</summary>
         public string? JamaProject { get; set; }

@@ -62,6 +62,7 @@ public partial class WorkshopReproViewModel
 
     partial void OnIsDraftWorkflowBusyChanged(bool value)
     {
+        NotifyPlanningCommands();
         GenerateTestCasesCommand.NotifyCanExecuteChanged();
         LoadDraftRequirementsCommand.NotifyCanExecuteChanged();
         ExportJamaSchemaIndexCommand.NotifyCanExecuteChanged();
