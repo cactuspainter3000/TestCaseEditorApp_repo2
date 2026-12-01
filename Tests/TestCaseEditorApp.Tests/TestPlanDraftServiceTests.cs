@@ -22,10 +22,7 @@ public class TestPlanDraftServiceTests
                 prompts.Add(prompt);
                 using var cases = JsonDocument.Parse(prompt.Split("Cases in this batch:\n")[1]);
                 var keys = cases.RootElement.EnumerateArray().Select(source => source.GetProperty("Key").GetString()!).ToArray();
-                return prompts.Count == 1 ? Proposal(keys) : JsonSerializer.Serialize(new
-                {
-                    plans = new[] { new { planKey = "P1", groups = new[] { new { groupKey = "G1", caseKeys = keys } } } }
-                });
+                return prompts.Count == 1 ? Proposal(keys) : ExistingProposal(keys);
             });
         var sources = Enumerable.Range(1, count).Select(number => Source($"C{number}") with
             { Content = new string('x', contentLength) }).ToList();
@@ -44,7 +41,6 @@ public class TestPlanDraftServiceTests
     }
 
     [DataTestMethod]
-    [DataRow("missing")]
     [DataRow("unknown")]
     [DataRow("duplicate")]
     [DataRow("malformed")]
@@ -55,7 +51,6 @@ public class TestPlanDraftServiceTests
         var llm = new Mock<IAnythingLLMService>();
         var response = kind switch
         {
-            "missing" => Proposal(["C1"]),
             "unknown" => Proposal(["C1", "C999"]),
             "duplicate" => Proposal(["C1", "C1", "C2"]),
             "unknown-plan" => """{"plans":[{"planKey":"P999","groups":[]}]}""",
@@ -71,6 +66,122 @@ public class TestPlanDraftServiceTests
             Assert.Fail("Invalid planning output was accepted.");
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { }
+        llm.Verify(service => service.SendChatMessageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Generation_CompletesOnlyMissingCasesThenContinuesNextBatchWithoutDuplicatingAcceptedWork()
+    {
+        var prompts = new List<string>();
+        var progress = new List<string>();
+        var llm = new Mock<IAnythingLLMService>();
+        llm.Setup(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string prompt, CancellationToken _) =>
+            {
+                prompts.Add(prompt);
+                return prompts.Count switch
+                {
+                    1 => Proposal(Enumerable.Range(1, 10).Select(number => $"C{number}").ToArray()),
+                    2 => ExistingProposal(["C11"]),
+                    3 => ExistingProposal(["C12"]),
+                    4 => ExistingProposal(["C13"]),
+                    _ => throw new AssertFailedException("Unexpected extra planning request.")
+                };
+            });
+        var sources = Enumerable.Range(1, 13).Select(number => Source($"C{number}")).ToList();
+
+        var draft = await new TestPlanDraftService(llm.Object).GenerateAsync("approved", sources, progress.Add, default);
+
+        Assert.AreEqual(4, prompts.Count);
+        var expectedRequests = new[]
+        {
+            Enumerable.Range(1, 12).Select(number => $"C{number}").ToArray(),
+            new[] { "C11", "C12" }, new[] { "C12" }, new[] { "C13" }
+        };
+        for (var index = 0; index < prompts.Count; index++)
+        {
+            using var cases = JsonDocument.Parse(prompts[index].Split("Cases in this batch:\n")[1]);
+            CollectionAssert.AreEqual(expectedRequests[index],
+                cases.RootElement.EnumerateArray().Select(source => source.GetProperty("Key").GetString()!).ToArray());
+            Assert.IsTrue(prompts[index].Length <= TestPlanDraftService.MaxPromptCharacters);
+        }
+        Assert.AreEqual(1, draft.Plans.Count);
+        Assert.AreEqual(1, draft.Groups.Count);
+        CollectionAssert.AreEqual(sources.Select(source => source.Key).ToArray(),
+            draft.Assignments.Select(assignment => assignment.CaseKey).ToArray());
+        StringAssert.Contains(prompts[1], "\"groupKey\":\"G1\"");
+        StringAssert.Contains(progress[1], "AI omitted 2 case(s)");
+        TestPlanDraftService.Validate(draft);
+    }
+
+    [TestMethod]
+    public async Task Generation_StopsAfterBoundedCompletionRequestsAndReportsMissingKeys()
+    {
+        var requests = 0;
+        var llm = new Mock<IAnythingLLMService>();
+        llm.Setup(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ++requests == 1 ? Proposal(["C1"]) : ExistingProposal([$"C{requests}"]));
+
+        var error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+            new TestPlanDraftService(llm.Object).GenerateAsync("approved",
+                Enumerable.Range(1, 4).Select(number => Source($"C{number}")).ToList(), _ => { }, default));
+
+        Assert.AreEqual(3, requests);
+        StringAssert.Contains(error.Message, "Missing case keys: C4.");
+        StringAssert.Contains(error.Message, "No proposal was saved.");
+    }
+
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Generation_RejectsUnknownOrDuplicateCasesDuringCompletion(bool duplicate)
+    {
+        var llm = new Mock<IAnythingLLMService>();
+        llm.SetupSequence(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Proposal(["C1"]))
+            .ReturnsAsync(ExistingProposal(duplicate ? ["C2", "C2"] : ["C1", "C2"]));
+
+        await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+            new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")], _ => { }, default));
+
+        llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task Generation_CancellationDuringCompletionProgressPreventsAnotherRequest()
+    {
+        using var cts = new CancellationTokenSource();
+        var llm = new Mock<IAnythingLLMService>();
+        llm.Setup(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Proposal(["C1"]));
+
+        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() =>
+            new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")],
+                message => { if (message.Contains("AI omitted")) cts.Cancel(); }, cts.Token));
+
+        llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Generation_RejectsOversizeCompletionPromptWithoutSendingIt()
+    {
+        var llm = new Mock<IAnythingLLMService>();
+        llm.Setup(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(JsonSerializer.Serialize(new
+            {
+                plans = new[]
+                {
+                    new { name = "Functional", objective = new string('x', TestPlanDraftService.MaxPromptCharacters),
+                        prerequisites = "Review setup",
+                        groups = new[] { new { name = "Warnings", rationale = "Shared behavior", caseKeys = new[] { "C1" } } } }
+                }
+            }));
+
+        var error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+            new TestPlanDraftService(llm.Object).GenerateAsync("approved", [Source("C1"), Source("C2")], _ => { }, default));
+
+        StringAssert.Contains(error.Message, "planning budget");
+        llm.Verify(service => service.SendChatMessageAsync("approved", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]
@@ -142,5 +253,10 @@ public class TestPlanDraftServiceTests
             new { name = "Functional", objective = "Verify behavior", prerequisites = "Review setup",
                 groups = new[] { new { name = "Warnings", rationale = "Shared behavior", caseKeys = keys } } }
         }
+    });
+
+    private static string ExistingProposal(string[] keys) => JsonSerializer.Serialize(new
+    {
+        plans = new[] { new { planKey = "P1", groups = new[] { new { groupKey = "G1", caseKeys = keys } } } }
     });
 }
