@@ -15,9 +15,11 @@ public partial class JamaConnectService
         var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
         var relationships = await ReadDraftPagesAsync("relationshiptypes", cancellationToken);
         var issues = new List<JamaSchemaIssue>();
+        var testing = await ReadTestingInventoryAsync(projectId, issues, cancellationToken);
+        var schemaItems = items.Concat(testing.Items).ToList();
         var indexedTypes = new List<JamaSchemaType>();
         var typeIds = types.Select(type => type.GetProperty("id").GetInt32())
-            .Concat(GetDraftProjectTypeIds(items)).Distinct();
+            .Concat(GetDraftProjectTypeIds(schemaItems)).Distinct();
         foreach (var id in typeIds)
         {
             var type = types.SingleOrDefault(type => GetIntProperty(type, "id") == id);
@@ -63,7 +65,7 @@ public partial class JamaConnectService
         }
 
         var shapes = new Dictionary<string, HashSet<string>>();
-        foreach (var item in items)
+        foreach (var item in schemaItems)
         {
             if (!item.TryGetProperty("fields", out var fields) || fields.ValueKind != JsonValueKind.Object) continue;
             var typeId = GetIntProperty(item, "itemType");
@@ -97,7 +99,8 @@ public partial class JamaConnectService
                 GetIntProperty(item, "childItemType"), GetSchemaParentId(item))).ToList(),
             relationships.Select(item => new JamaSchemaRelationship(item.GetProperty("id").GetInt32(), GetStringProperty(item, "name"))).ToList(),
             picklists,
-            shapes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value.OrderBy(s => s).ToList()), issues);
+            shapes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value.OrderBy(s => s).ToList()), issues,
+            testing.Inventory);
     }
 
     private async Task<List<JsonElement>> ReadSchemaFieldsAsync(int itemTypeId, CancellationToken ct)

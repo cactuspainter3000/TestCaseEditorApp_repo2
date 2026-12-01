@@ -202,8 +202,8 @@ public partial class WorkshopReproViewModel
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanRunDraftWorkflow))]
-    private async Task ExportJamaSchemaIndexAsync()
+    [RelayCommand(CanExecute = nameof(CanRunDraftWorkflow), IncludeCancelCommand = true)]
+    private async Task ExportJamaSchemaIndexAsync(CancellationToken cancellationToken)
     {
         var workspace = _workspaceContext.CurrentWorkspace;
         var identity = GetDraftWorkspaceIdentity(workspace);
@@ -226,15 +226,21 @@ public partial class WorkshopReproViewModel
             return;
         }
         IsDraftWorkflowBusy = true;
-        DraftWorkflowStatus = "Reading Jama project schema and structure. No Jama changes will be made.";
+        DraftWorkflowStatus = "Reading Jama schema, plans, groups, cycles, and runs. Large histories can take time; export can be canceled. No Jama changes will be made.";
         try
         {
-            var index = await _jamaConnectService.GetProjectSchemaIndexAsync(projectId.Value);
+            var index = await _jamaConnectService.GetProjectSchemaIndexAsync(projectId.Value, cancellationToken);
             if (GetDraftWorkspaceIdentity(_workspaceContext.CurrentWorkspace) != identity)
                 throw new InvalidOperationException("The project changed during schema discovery; no index was saved.");
+            cancellationToken.ThrowIfCancellationRequested();
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(index, new JsonSerializerOptions { WriteIndented = true }));
             DraftWorkflowStatus = $"Schema index saved to {path}. {index.ItemTypes.Count} item types, {index.Structure.Count} items; " +
+                $"{index.Testing?.Nodes.Count ?? 0} testing inventory entries; " +
                 $"{index.Issues.Count} limitations or errors recorded. Review before sharing; no Jama changes were made.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            DraftWorkflowStatus = "Schema export canceled; no index was saved and no Jama changes were made.";
         }
         catch (Exception ex)
         {

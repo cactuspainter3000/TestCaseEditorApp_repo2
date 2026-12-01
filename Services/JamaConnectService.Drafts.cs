@@ -265,21 +265,27 @@ public partial class JamaConnectService
                 $"{_baseUrl}/rest/v1/{route}{separator}startAt={result.Count}&maxResults={pageSize}", ct);
             response.EnsureSuccessStatusCode();
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-            var data = document.RootElement.GetProperty("data");
-            if (data.ValueKind != JsonValueKind.Array)
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException($"Jama returned a non-list response for {route}.");
             var count = data.GetArrayLength();
             foreach (var item in data.EnumerateArray())
             {
-                if (!seenIds.Add(item.GetProperty("id").GetInt32()))
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var id) ||
+                    id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var itemId) || itemId <= 0)
+                    throw new InvalidDataException($"Jama returned an invalid item ID for {route}.");
+                if (!seenIds.Add(itemId))
                     throw new InvalidDataException("Jama returned repeated pages or duplicate item IDs.");
                 result.Add(item.Clone());
             }
             if (document.RootElement.TryGetProperty("meta", out var meta) &&
-                meta.TryGetProperty("pageInfo", out var info) &&
+                meta.ValueKind == JsonValueKind.Object &&
+                meta.TryGetProperty("pageInfo", out var info) && info.ValueKind == JsonValueKind.Object &&
                 info.TryGetProperty("totalResults", out var total))
             {
-                if (result.Count >= total.GetInt32()) return result;
+                if (total.ValueKind != JsonValueKind.Number || !total.TryGetInt32(out var totalCount) || totalCount < result.Count)
+                    throw new InvalidDataException($"Jama returned invalid pagination totals for {route}.");
+                if (result.Count == totalCount) return result;
                 if (count == 0) throw new InvalidDataException("Jama pagination ended before all results were returned.");
             }
             else if (count < pageSize) return result;

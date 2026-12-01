@@ -1831,7 +1831,8 @@
                         <Button Content="Cancel Generation" Command="{Binding GenerateSelectedDraftsCancelCommand}" Margin="0,0,8,6" Padding="8,4"/>
                         <Button Content="3) Load Jama Destinations" Command="{Binding LoadDraftDestinationsCommand}" Margin="0,0,8,6" Padding="8,4"/>
                         <Button Content="Export Jama Schema Index" Command="{Binding ExportJamaSchemaIndexCommand}" Margin="0,0,8,6" Padding="8,4"
-                                ToolTip="Read project metadata and export a local JSON index; does not change Jama."/>
+                                ToolTip="Read project metadata and testing inventory (plans, groups, cycles, runs); export a local JSON index without changing Jama."/>
+                        <Button Content="Cancel Schema Export" Command="{Binding ExportJamaSchemaIndexCancelCommand}" Margin="0,0,8,6" Padding="8,4"/>
                     </WrapPanel>
                     <TextBlock Text="{Binding DraftWorkflowStatus}" TextWrapping="Wrap" Margin="0,4"
                                Foreground="{StaticResource Brush.Accent.Primary}"/>

@@ -160,6 +160,37 @@ public class WorkshopDraftMilestoneTests
     }
 
     [TestMethod]
+    public async Task SchemaExport_CancellationLeavesExistingOutputUntouched()
+    {
+        var exportPath = _path + ".schema.json";
+        try
+        {
+            File.WriteAllText(exportPath, "Existing export");
+            _fileDialog.Setup(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).Returns(exportPath);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _jama.Setup(j => j.GetProjectSchemaIndexAsync(42, It.IsAny<CancellationToken>()))
+                .Returns(async (int _, CancellationToken ct) =>
+                {
+                    started.SetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                    throw new InvalidOperationException("Unreachable");
+                });
+            var vm = Create();
+            var export = vm.ExportJamaSchemaIndexCommand.ExecuteAsync(null);
+            await started.Task;
+
+            vm.ExportJamaSchemaIndexCancelCommand.Execute(null);
+            await export;
+
+            Assert.AreEqual("Existing export", File.ReadAllText(exportPath));
+            StringAssert.Contains(vm.DraftWorkflowStatus, "canceled");
+            Assert.IsFalse(vm.IsDraftWorkflowBusy);
+        }
+        finally { File.Delete(exportPath); }
+    }
+
+    [TestMethod]
     public async Task SelectedGeneration_CheckpointsAndResumeSkipsExistingCases()
     {
         var unselected = new Requirement { Item = "OTHER" };
