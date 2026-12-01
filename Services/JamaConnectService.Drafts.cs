@@ -21,8 +21,8 @@ public partial class JamaConnectService
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(projectId);
         await EnsureDraftAuthenticationAsync();
-        var types = await ReadDraftProjectTypesAsync(projectId, cancellationToken);
         var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
+        var types = await ReadDraftProjectTypesAsync(projectId, cancellationToken, items);
         var relationships = await ReadDraftPagesAsync("relationshiptypes", cancellationToken);
         var caseTypes = types.Where(type =>
                 string.Equals(GetStringProperty(type, "category"), "TEST_CASE", StringComparison.OrdinalIgnoreCase))
@@ -39,22 +39,37 @@ public partial class JamaConnectService
             new JamaDraftOption(type.GetProperty("id").GetInt32(), GetStringProperty(type, "name") ?? "Unnamed relationship")).ToList());
     }
 
-    private async Task<List<JsonElement>> ReadDraftProjectTypesAsync(int projectId, CancellationToken ct)
+    private async Task<List<JsonElement>> ReadDraftProjectTypesAsync(int projectId, CancellationToken ct,
+        IReadOnlyList<JsonElement>? projectItems = null)
     {
         var types = await ReadDraftPagesAsync($"projects/{projectId}/itemtypes", ct);
         for (var index = 0; index < types.Count; index++)
         {
             if (!string.IsNullOrWhiteSpace(GetStringProperty(types[index], "category"))) continue;
-            var id = types[index].GetProperty("id").GetInt32();
-            using var response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/itemtypes/{id}", ct);
-            response.EnsureSuccessStatusCode();
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-            if (!document.RootElement.TryGetProperty("data", out var detail) ||
-                detail.ValueKind != JsonValueKind.Object || GetIntProperty(detail, "id") != id)
-                throw new InvalidDataException($"Jama returned invalid metadata for item type {id}.");
-            types[index] = detail.Clone();
+            types[index] = await ReadDraftTypeMetadataAsync(types[index].GetProperty("id").GetInt32(), ct);
+        }
+        if (projectItems != null)
+        {
+            var knownIds = types.Select(type => type.GetProperty("id").GetInt32()).ToHashSet();
+            foreach (var id in GetDraftProjectTypeIds(projectItems).Where(id => !knownIds.Contains(id)))
+                types.Add(await ReadDraftTypeMetadataAsync(id, ct));
         }
         return types;
+    }
+
+    private static IEnumerable<int> GetDraftProjectTypeIds(IReadOnlyList<JsonElement> items) =>
+        items.SelectMany(item => new[] { GetIntProperty(item, "itemType"), GetIntProperty(item, "childItemType") })
+            .OfType<int>().Where(id => id > 0).Distinct();
+
+    private async Task<JsonElement> ReadDraftTypeMetadataAsync(int id, CancellationToken ct)
+    {
+        using var response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/itemtypes/{id}", ct);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        if (!document.RootElement.TryGetProperty("data", out var detail) ||
+            detail.ValueKind != JsonValueKind.Object || GetIntProperty(detail, "id") != id)
+            throw new InvalidDataException($"Jama returned invalid metadata for item type {id}.");
+        return detail.Clone();
     }
 
     private static string GetDraftItemPath(JsonElement item, IReadOnlyDictionary<int, JsonElement> byId)
@@ -81,6 +96,12 @@ public partial class JamaConnectService
         await EnsureDraftAuthenticationAsync();
         var types = await ReadDraftProjectTypesAsync(projectId, cancellationToken);
         var type = types.SingleOrDefault(type => GetIntProperty(type, "id") == itemTypeId);
+        if (type.ValueKind != JsonValueKind.Object)
+        {
+            var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
+            if (GetDraftProjectTypeIds(items).Contains(itemTypeId))
+                type = await ReadDraftTypeMetadataAsync(itemTypeId, cancellationToken);
+        }
         if (type.ValueKind != JsonValueKind.Object ||
             !string.Equals(GetStringProperty(type, "category"), "TEST_CASE", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The selected item type is not a Jama Test Case in this project.");

@@ -16,9 +16,22 @@ public partial class JamaConnectService
         var relationships = await ReadDraftPagesAsync("relationshiptypes", cancellationToken);
         var issues = new List<JamaSchemaIssue>();
         var indexedTypes = new List<JamaSchemaType>();
-        foreach (var type in types)
+        var typeIds = types.Select(type => type.GetProperty("id").GetInt32())
+            .Concat(GetDraftProjectTypeIds(items)).Distinct();
+        foreach (var id in typeIds)
         {
-            var id = type.GetProperty("id").GetInt32();
+            var type = types.SingleOrDefault(type => GetIntProperty(type, "id") == id);
+            if (type.ValueKind != JsonValueKind.Object)
+            {
+                try
+                {
+                    type = await ReadDraftTypeMetadataAsync(id, cancellationToken);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException)
+                {
+                    issues.Add(new JamaSchemaIssue($"Item type {id} metadata", ex.Message));
+                }
+            }
             var fields = new List<JamaSchemaField>();
             try
             {

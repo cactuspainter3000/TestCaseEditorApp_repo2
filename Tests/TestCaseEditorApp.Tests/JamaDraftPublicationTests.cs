@@ -9,6 +9,95 @@ namespace TestCaseEditorApp.Tests;
 [TestClass]
 public class JamaDraftPublicationTests
 {
+    [DataTestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public async Task DiscoveryAndSchema_IncludeProjectReferencedTypesMissingFromCatalog(bool hasCases, bool hasCaseSet)
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[]
+                {
+                    new { id = 55, display = "Folder", category = "SECTION" },
+                    new { id = 194, display = "Verification Case", category = "CORE" }
+                } });
+            if (path.EndsWith("/itemtypes/42"))
+                return Json(new { data = new { id = 42, display = "Test Case", category = "TEST_CASE" } });
+            if (path.EndsWith("/itemtypes/42/fields"))
+                return Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = false } } });
+            if (path.EndsWith("/itemtypes/55/fields"))
+                return Json(new { data = new[] { new { name = "name", fieldType = "STRING", required = true, readOnly = false } } });
+            if (path.EndsWith("/items"))
+            {
+                var items = new List<object>
+                {
+                    new { id = 502, itemType = 55, childItemType = 194, fields = new { name = "Verification" } }
+                };
+                if (hasCases) items.Add(new { id = 100, itemType = 42, fields = new { name = "Existing case" } });
+                if (hasCaseSet) items.Add(new { id = 501, itemType = 55, childItemType = 42, fields = new { name = "Cases" } });
+                return Json(new { data = items });
+            }
+            return Json(new { data = Array.Empty<object>() });
+        });
+        var service = Service(handler);
+
+        var options = await service.GetDraftPublicationOptionsAsync(42);
+        await service.ValidateStructuredTestCaseTypeAsync(42, 42);
+        var creationOptions = await service.GetDraftContainerCreationOptionsAsync(42);
+        var index = await service.GetProjectSchemaIndexAsync(42);
+
+        Assert.AreEqual(42, options.ItemTypes.Single().Id);
+        Assert.AreEqual(hasCaseSet ? 1 : 0, options.Containers.Count);
+        Assert.IsTrue(options.Containers.All(container => container.Id == 501));
+        Assert.AreEqual(55, creationOptions.Kinds.Single().Id);
+        var indexedCaseType = index.ItemTypes.Single(type => type.Id == 42);
+        Assert.AreEqual("TEST_CASE", indexedCaseType.Category);
+        Assert.AreEqual("STEPS", indexedCaseType.Fields.Single().Type);
+        Assert.IsFalse(index.Issues.Any(issue => issue.Section.StartsWith("Item type 42")));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task StructuredCase_RejectsUnlistedTypeWithoutProjectEvidence()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            Assert.IsFalse(request.RequestUri!.AbsolutePath.EndsWith("/itemtypes/99"));
+            return Json(new { data = Array.Empty<object>() });
+        });
+
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            Service(handler).ValidateStructuredTestCaseTypeAsync(42, 99));
+
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task SchemaIndex_ReportsMetadataFailureForUnlistedReferencedType()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/items"))
+                return Json(new { data = new[] { new { id = 501, childItemType = 42 } } });
+            if (path.EndsWith("/itemtypes/42") || path.EndsWith("/itemtypes/42/fields"))
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            return Json(new { data = Array.Empty<object>() });
+        });
+        var service = Service(handler);
+
+        await Assert.ThrowsExceptionAsync<HttpRequestException>(() => service.GetDraftPublicationOptionsAsync(42));
+        var index = await service.GetProjectSchemaIndexAsync(42);
+
+        Assert.AreEqual(42, index.ItemTypes.Single().Id);
+        Assert.IsTrue(index.Issues.Any(issue => issue.Section == "Item type 42 metadata"));
+        Assert.IsTrue(index.Issues.Any(issue => issue.Section == "Item type 42 fields"));
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
     [TestMethod]
     public async Task Discovery_ResolvesMissingCategoriesForDestinationsPreflightAndContainerCreation()
     {
@@ -289,15 +378,21 @@ public class JamaDraftPublicationTests
         Assert.AreEqual("System > Cases", options.Containers.Single().Name);
     }
 
-    [TestMethod]
-    public async Task StructuredCase_WritesStepsToSelectedTestCaseTypeAndSelectedDestination()
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task StructuredCase_WritesStepsToSelectedTestCaseTypeAndSelectedDestination(bool listedInCatalog)
     {
         var handler = new DraftHandler(request =>
         {
             var path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Post) return Json(new { meta = new { id = 900 } });
             if (path.EndsWith("/projects/42/itemtypes"))
-                return Json(new { data = new[] { new { id = 42, category = "TEST_CASE" } } });
+                return Json(new { data = listedInCatalog ? new[] { new { id = 42, category = "TEST_CASE" } } : [] });
+            if (path.EndsWith("/items"))
+                return Json(new { data = new[] { new { id = 501, project = 42, childItemType = 42 } } });
+            if (path.EndsWith("/itemtypes/42"))
+                return Json(new { data = new { id = 42, category = "TEST_CASE" } });
             if (path.EndsWith("/itemtypes/42/fields"))
                 return Json(new { data = new[] { new { name = "testCaseSteps", fieldType = "STEPS", readOnly = false } } });
             return Json(new { data = new { id = 501, project = 42, childItemType = 42 } });
