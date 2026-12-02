@@ -128,6 +128,23 @@ public class WorkshopTestCaseGenerationTests
     }
 
     [TestMethod]
+    public async Task Generation_SupportingContextChangesDuringRequest_DoesNotAttachStaleDrafts()
+    {
+        var vm = CreateViewModel();
+        _generation.Setup(service => service.GenerateTestCasesForSingleRequirementAsync(
+            _requirement, It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _requirement.LooseContent.Paragraphs.Add("Changed source context"))
+            .ReturnsAsync([GeneratedCase()]);
+
+        await vm.GenerateTestCasesCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(0, _requirement.GeneratedTestCases.Count);
+        StringAssert.Contains(vm.TestCaseGenerationStatus, "requirement changed");
+        _mediator.Verify(mediator => mediator.UpdateRequirement(
+            It.IsAny<Requirement>(), It.IsAny<IReadOnlyList<string>>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task Generation_WithoutWorkspaceAssociationReportsErrorWithoutCallingLlm()
     {
         var vm = CreateViewModel();

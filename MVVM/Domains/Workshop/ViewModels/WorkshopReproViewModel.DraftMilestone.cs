@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using TestCaseEditorApp.MVVM.Domains.TestCaseCreation.Services;
 using TestCaseEditorApp.MVVM.Models;
 using TestCaseEditorApp.Services;
 
@@ -162,12 +163,12 @@ public partial class WorkshopReproViewModel
                 List<TestCase> additions;
                 try
                 {
-                    var input = (requirement.Item, requirement.ApiId, requirement.Name, requirement.Description);
+                    var input = (requirement.ApiId, Source: TestCaseGenerationService.CaptureGenerationSource(requirement));
                     var generated = await _testCaseGenerationService.GenerateTestCasesForSingleRequirementAsync(
                         requirement, (message, _, _) => ((IProgress<string>)progress).Report(message), ct);
                     ct.ThrowIfCancellationRequested();
                     EnsureDraftWorkspace(workspace);
-                    if (input != (requirement.Item, requirement.ApiId, requirement.Name, requirement.Description))
+                    if (input != (requirement.ApiId, TestCaseGenerationService.CaptureGenerationSource(requirement)))
                         throw new InvalidOperationException("The requirement changed during generation; results were not attached.");
                     if (generated.Count == 0)
                         throw new InvalidDataException("No valid cases returned. Check AnythingLLM and generation logs.");

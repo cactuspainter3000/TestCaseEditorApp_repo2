@@ -522,13 +522,25 @@ public class WorkshopDraftMilestoneTests
     }
 
     [TestMethod]
-    public async Task SelectedGeneration_RequirementEditedDuringRequest_DoesNotAttachStaleDrafts()
+    [DataRow("description")]
+    [DataRow("support")]
+    [DataRow("table")]
+    public async Task SelectedGeneration_RequirementEditedDuringRequest_DoesNotAttachStaleDrafts(string change)
     {
+        _requirement.Tables.Add(new() { Table = [["Reference", "A"]] });
         var vm = Create();
         vm.DraftRequirements.Single().IsSelected = true;
         _generation.Setup(g => g.GenerateTestCasesForSingleRequirementAsync(_requirement,
             It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _requirement.Description = "Changed during generation")
+            .Callback(() =>
+            {
+                switch (change)
+                {
+                    case "description": _requirement.Description = "Changed during generation"; break;
+                    case "support": _requirement.LooseContent.Paragraphs.Add("New supporting context"); break;
+                    case "table": _requirement.Tables[0].Table[0][1] = "B"; break;
+                }
+            })
             .ReturnsAsync([Generated()]);
 
         await vm.GenerateSelectedDraftsCommand.ExecuteAsync(null);

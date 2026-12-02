@@ -61,7 +61,7 @@ public partial class WorkshopReproViewModel
         {
             _testCaseGenerationService.SetWorkspaceContext(workspaceName);
             string lastProgress = string.Empty;
-            var input = (requirement.Item, requirement.ApiId, requirement.Name, requirement.Description);
+            var input = (requirement.ApiId, Source: TestCaseGenerationService.CaptureGenerationSource(requirement));
             var generated = await _testCaseGenerationService.GenerateTestCasesForSingleRequirementAsync(
                 requirement, (message, _, _) => lastProgress = message);
             if (!ReferenceEquals(_workspaceContext.CurrentWorkspace, workspace) ||
@@ -70,7 +70,7 @@ public partial class WorkshopReproViewModel
                 TestCaseGenerationStatus = "Generation results were not added because the project or requirement changed. Return to the intended project and try again.";
                 return;
             }
-            if (input != (requirement.Item, requirement.ApiId, requirement.Name, requirement.Description))
+            if (input != (requirement.ApiId, TestCaseGenerationService.CaptureGenerationSource(requirement)))
                 throw new InvalidOperationException("The requirement changed during generation; results were not attached.");
 
             if (generated.Count == 0)
