@@ -355,6 +355,23 @@ public class WorkshopDraftMilestoneTests
     }
 
     [TestMethod]
+    public async Task SelectedGeneration_RejectedContentDisplaysServiceReasonWithoutAddingCases()
+    {
+        var vm = Create();
+        vm.DraftRequirements.Single().IsSelected = true;
+        _generation.Setup(g => g.GenerateTestCasesForSingleRequirementAsync(_requirement,
+            It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>()))
+            .Callback<Requirement, Action<string, int, int>, CancellationToken>((_, progress, _) =>
+                progress("Generated content was rejected: copied response-template guidance.", 1, 1))
+            .ReturnsAsync([]);
+
+        await vm.GenerateSelectedDraftsCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(0, _requirement.GeneratedTestCases.Count);
+        StringAssert.Contains(vm.DraftRequirements.Single().Result, "copied response-template guidance");
+    }
+
+    [TestMethod]
     public async Task SelectedGeneration_CheckpointsAndResumeSkipsExistingCases()
     {
         var unselected = new Requirement { Item = "OTHER" };

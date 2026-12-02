@@ -164,14 +164,21 @@ public partial class WorkshopReproViewModel
                 try
                 {
                     var input = (requirement.ApiId, Source: TestCaseGenerationService.CaptureGenerationSource(requirement));
+                    var lastGenerationMessage = string.Empty;
                     var generated = await _testCaseGenerationService.GenerateTestCasesForSingleRequirementAsync(
-                        requirement, (message, _, _) => ((IProgress<string>)progress).Report(message), ct);
+                        requirement, (message, _, _) =>
+                        {
+                            lastGenerationMessage = message;
+                            ((IProgress<string>)progress).Report(message);
+                        }, ct);
                     ct.ThrowIfCancellationRequested();
                     EnsureDraftWorkspace(workspace);
                     if (input != (requirement.ApiId, TestCaseGenerationService.CaptureGenerationSource(requirement)))
                         throw new InvalidOperationException("The requirement changed during generation; results were not attached.");
                     if (generated.Count == 0)
-                        throw new InvalidDataException("No valid cases returned. Check AnythingLLM and generation logs.");
+                        throw new InvalidDataException(string.IsNullOrWhiteSpace(lastGenerationMessage)
+                            ? "No valid cases returned. Check AnythingLLM and generation logs."
+                            : $"No valid cases returned. {lastGenerationMessage}");
                     additions = AddGeneratedDrafts(requirement, generated);
                 }
                 catch (OperationCanceledException) { throw; }

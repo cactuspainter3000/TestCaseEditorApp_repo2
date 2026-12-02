@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.IO;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using TestCaseEditorApp.MVVM.Domains.TestCaseCreation.Models;
@@ -62,6 +63,8 @@ public class TestCaseGenerationFidelityTests
         var example = schema.RootElement.GetProperty("testCases")[0];
         Assert.IsTrue(example.TryGetProperty("notes", out _), "Case dependencies need a supported output field.");
         Assert.IsTrue(example.GetProperty("steps")[0].TryGetProperty("notes", out _), "Step source basis needs a supported output field.");
+        Assert.AreEqual(string.Empty, example.GetProperty("notes").GetString(), "The example must not seed instruction text as case content.");
+        Assert.AreEqual(string.Empty, example.GetProperty("steps")[0].GetProperty("notes").GetString());
         CollectionAssert.AreEqual(batch ? new[] { requirement.Item, other.Item } : new[] { requirement.Item },
             example.GetProperty("coveredRequirementIds").EnumerateArray().Select(id => id.GetString()!).ToArray());
     }
@@ -75,6 +78,7 @@ public class TestCaseGenerationFidelityTests
             Id = "TC1", Title = "File integrity", Description = "Verify the identified file",
             CoveredRequirementIds = [requirement.Item],
             Notes = "INCOMPLETE DRAFT: Applicable process and independent expected CRC are needed.",
+            ExpectedResult = "TBD: Resolve the applicable process and independent expected CRC before judging compliance.",
             Steps = [new()
             {
                 StepNumber = 1, Action = "Compare the file CRC with the independent reference",
@@ -96,6 +100,73 @@ public class TestCaseGenerationFidelityTests
         Assert.AreEqual(candidate.Steps.Single().ExpectedResult, savedCase.Steps.Single().StepExpectedResult);
         Assert.AreEqual(string.Empty, restored.Description);
     }
+
+    [TestMethod]
+    [DataRow("template")]
+    [DataRow("missing-case-flag")]
+    [DataRow("unqualified-overall")]
+    [DataRow("empty-template")]
+    [DataRow("null-step")]
+    public void CopiedOrContradictoryContent_RejectsWholeResponseWithExplicitReason(string failure)
+    {
+        var valid = CompleteCase();
+        var invalid = CompleteCase();
+        invalid.Id = "BAD";
+        var reason = failure switch
+        {
+            "template" => "copied response-template",
+            "missing-case-flag" or "unqualified-overall" => "unresolved essentials",
+            _ => "need IDs, titles, steps"
+        };
+        switch (failure)
+        {
+            case "template":
+                invalid.Notes = "Source basis and dependencies; begin with INCOMPLETE DRAFT: when essentials are unresolved";
+                break;
+            case "missing-case-flag":
+                invalid.Steps[0].Notes = "Source basis: SOURCE-1; INCOMPLETE DRAFT: Applicable procedure is not supplied.";
+                invalid.ExpectedResult = "TBD: Obtain the applicable procedure before judging results.";
+                break;
+            case "unqualified-overall":
+                invalid.Notes = "INCOMPLETE DRAFT: Applicable procedure is not supplied.";
+                invalid.Steps[0].ExpectedResult = "TBD: Applicable acceptance criteria are needed.";
+                break;
+            case "empty-template": invalid.Title = string.Empty; break;
+            case "null-step": invalid.Steps.Add(null!); break;
+        }
+
+        var exception = Assert.ThrowsException<TargetInvocationException>(() =>
+            Parse(JsonSerializer.Serialize(new { testCases = new[] { valid, invalid } }), new() { Item = "SOURCE-1" }));
+
+        Assert.IsInstanceOfType(exception.InnerException, typeof(InvalidDataException));
+        StringAssert.Contains(exception.InnerException!.Message, reason);
+        StringAssert.Contains(exception.InnerException.Message, "No cases were accepted");
+    }
+
+    [TestMethod]
+    public void CompleteSourceSpecificDraft_IsAcceptedWithoutAnIncompleteMarker()
+    {
+        var candidate = CompleteCase();
+
+        var parsed = Parse(JsonSerializer.Serialize(new { testCases = new[] { candidate } }), new() { Item = "SOURCE-1" });
+
+        Assert.AreEqual(1, parsed.Count);
+        Assert.AreEqual(candidate.ExpectedResult, parsed[0].ExpectedResult);
+        Assert.AreEqual(candidate.Steps[0].Notes, parsed[0].Steps[0].Notes);
+    }
+
+    private static LLMTestCase CompleteCase() => new()
+    {
+        Id = "TC1", Title = "Software identity", CoveredRequirementIds = ["SOURCE-1"],
+        ExpectedResult = "Recorded software identity matches the specified software.",
+        Notes = "Source basis: SOURCE-1.",
+        Steps = [new()
+        {
+            StepNumber = 1, Action = "Inspect the identity of the software used by the system",
+            ExpectedResult = "Record the product identity for comparison with the requirement.",
+            Notes = "Source basis: SOURCE-1; evidence to record: software identification record."
+        }]
+    };
 
     [TestMethod]
     [DataRow("missing")]

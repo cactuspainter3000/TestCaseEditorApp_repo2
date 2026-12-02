@@ -28,6 +28,8 @@ All three paths feed the existing requirement analysis and test-case creation wo
 
 Workshop single and selected-subset generation compare the same source-data projection before attaching returned cases, including supporting material and recorded answers. Changes to that input during a request invalidate its results; AI analysis, review-editor content and existing cases are not substituted into the generation baseline.
 
+Response examples contain empty content fields rather than instructional placeholder values. Parsing validates the entire response before returning cases: it rejects blank required case/step fields, known copied template prose, and recognized unresolved markers without both qualified `INCOMPLETE DRAFT:` case notes and a qualified `TBD:` overall expected result. Valid incomplete drafts remain available for review; contradictory success claims are not silently rewritten. Rejections are logged and surfaced in generation status, including selected-subset row results; there is no automatic retry. These are structural/consistency checks, not semantic proof of source support or detection of every possible invented operation. Prompts additionally distinguish a table defining UUT/configuration scope from a system list-import feature. Live fidelity review remains necessary.
+
 ### Selected-subset draft delivery
 
 Use **Workshop > Draft Test Case Delivery** for a saved project whose requirements already exist in Jama:
