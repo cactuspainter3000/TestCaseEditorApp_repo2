@@ -1833,7 +1833,11 @@
                         <Button Content="Export Jama Schema Index" Command="{Binding ExportJamaSchemaIndexCommand}" Margin="0,0,8,6" Padding="8,4"
                                 ToolTip="Read project metadata and testing inventory (plans, groups, cycles, runs); export a local JSON index without changing Jama."/>
                         <Button Content="Cancel Schema Export" Command="{Binding ExportJamaSchemaIndexCancelCommand}" Margin="0,0,8,6" Padding="8,4"/>
+                        <Button Content="Export Review Package" Command="{Binding ExportReviewPackageCommand}" Margin="0,0,8,6" Padding="8,4"
+                                ToolTip="Save a local text package of every requirement with generated cases, including current edits, source context and test steps. Ignores checkbox selection. Contains engineering content: inspect and sanitize before sharing through approved channels. Nothing is uploaded."/>
                     </WrapPanel>
+                    <TextBlock Text="Review export includes all requirements with generated cases, not just checked rows. Inspect the exported engineering content before transferring it; use approved storage only."
+                               TextWrapping="Wrap" Foreground="{StaticResource Brush.Text.Secondary}" Margin="0,4"/>
                     <TextBlock Text="{Binding DraftWorkflowStatus}" TextWrapping="Wrap" Margin="0,4"
                                Foreground="{StaticResource Brush.Accent.Primary}"/>
                 </StackPanel>

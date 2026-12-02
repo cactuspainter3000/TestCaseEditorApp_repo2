@@ -24,6 +24,7 @@ public partial class WorkshopReproViewModel
         OnPropertyChanged(nameof(CanEditDraftSelection));
         LoadDraftRequirementsCommand.NotifyCanExecuteChanged();
         ExportJamaSchemaIndexCommand.NotifyCanExecuteChanged();
+        ExportReviewPackageCommand.NotifyCanExecuteChanged();
         SelectAllDraftRequirementsCommand.NotifyCanExecuteChanged();
         ClearDraftRequirementSelectionCommand.NotifyCanExecuteChanged();
         GenerateSelectedDraftsCommand.NotifyCanExecuteChanged();

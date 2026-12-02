@@ -66,6 +66,7 @@ public partial class WorkshopReproViewModel
         GenerateTestCasesCommand.NotifyCanExecuteChanged();
         LoadDraftRequirementsCommand.NotifyCanExecuteChanged();
         ExportJamaSchemaIndexCommand.NotifyCanExecuteChanged();
+        ExportReviewPackageCommand.NotifyCanExecuteChanged();
         SelectAllDraftRequirementsCommand.NotifyCanExecuteChanged();
         ClearDraftRequirementSelectionCommand.NotifyCanExecuteChanged();
         GenerateSelectedDraftsCommand.NotifyCanExecuteChanged();

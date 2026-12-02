@@ -121,6 +121,157 @@ public class WorkshopDraftMilestoneTests
     }
 
     [TestMethod]
+    public async Task ReviewExport_IncludesAllCasesAndReviewEvidenceWithoutSettingsOrPersonalMetadata()
+    {
+        var exportPath = _path + ".txt";
+        try
+        {
+            var before = File.ReadAllText(_path);
+            _workspace.SourceDocPath = @"C:\private-source-folder\whole-document.docx";
+            _workspace.CreatedBy = "workspace-user-not-for-export";
+            _requirement.CreatedBy = "requirement-user-not-for-export";
+            _requirement.SourceDocumentName = @"C:\private-source-folder\input.docx";
+            _requirement.SourceDocumentLevel = RequirementSourceLevel.L0;
+            _requirement.SourceSection = "4.2";
+            _requirement.Description = "Current unsaved requirement text";
+            _requirement.Rationale = "Protect the operator";
+            _requirement.VerificationMethods = [VerificationMethod.Test];
+            _requirement.Tables = [new() { EditableTitle = "Limits", Table = [["Voltage", "28 V"]] }];
+            _requirement.ClarifyingQuestions = [new() { Text = "What tolerance?", Answer = "", MarkedAsAssumption = true }];
+            _requirement.AtpDerivation = new()
+            {
+                SourceAtpStep = "Apply power",
+                SourceDocumentName = @"C:\private-source-folder\procedure.docx",
+                MissingSpecifications = ["tolerance"]
+            };
+            _requirement.CurrentResponse = new() { Output = "raw-ai-response-not-for-export" };
+            _requirement.GeneratedTestCases.Add(new()
+            {
+                Id = "TC-1", ApiId = "900", Name = "Verify warning", TestCaseText = "Inject fault",
+                Assigned = "case-assignee-not-for-export", StepAction = "Legacy action",
+                Steps = [new() { StepNumber = 1, StepAction = "Apply 28 V", StepExpectedResult = "", StepNotes = "Record reading" }]
+            });
+            _mediator.Object.Requirements.Add(new()
+            {
+                Item = "DEMO-REQ-2", GeneratedTestCases = [new() { Id = "TC-1", Name = "" }]
+            });
+            _mediator.Object.Requirements.Add(new() { Item = "NO-CASES", Description = "omitted-requirement-text" });
+            _fileDialog.Setup(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).Returns(exportPath);
+            var vm = Create();
+            Assert.IsTrue(vm.DraftRequirements.All(row => !row.IsSelected));
+
+            await vm.ExportReviewPackageCommand.ExecuteAsync(null);
+
+            var text = File.ReadAllText(exportPath);
+            using var json = JsonDocument.Parse(text);
+            var package = json.RootElement;
+            Assert.AreEqual(2, package.GetProperty("IncludedRequirements").GetInt32());
+            Assert.AreEqual(2, package.GetProperty("IncludedCases").GetInt32());
+            Assert.AreEqual(1, package.GetProperty("OmittedRequirementsWithoutCases").GetInt32());
+            var first = package.GetProperty("Requirements")[0];
+            Assert.AreEqual("Current unsaved requirement text", first.GetProperty("Description").GetString());
+            Assert.AreEqual("L0", first.GetProperty("Source").GetProperty("Level").GetString());
+            Assert.AreEqual("input.docx", first.GetProperty("Source").GetProperty("DocumentName").GetString());
+            Assert.AreEqual("28 V", first.GetProperty("Tables")[0].GetProperty("Table")[0][1].GetString());
+            Assert.AreEqual("tolerance", first.GetProperty("Derivation").GetProperty("MissingSpecifications")[0].GetString());
+            Assert.AreEqual("", first.GetProperty("Questions")[0].GetProperty("Answer").GetString());
+            var test = first.GetProperty("Cases")[0];
+            Assert.AreEqual("R1.C1", test.GetProperty("ReviewKey").GetString());
+            Assert.AreEqual("900", test.GetProperty("ApiId").GetString());
+            Assert.AreEqual("Legacy action", test.GetProperty("StepAction").GetString());
+            Assert.AreEqual("Apply 28 V", test.GetProperty("Steps")[0].GetProperty("StepAction").GetString());
+            Assert.AreEqual("", test.GetProperty("Steps")[0].GetProperty("StepExpectedResult").GetString());
+            Assert.AreEqual("Record reading", test.GetProperty("Steps")[0].GetProperty("StepNotes").GetString());
+            var secondCase = package.GetProperty("Requirements")[1].GetProperty("Cases")[0];
+            Assert.AreEqual("TC-1", secondCase.GetProperty("Id").GetString());
+            Assert.AreEqual("R2.C1", secondCase.GetProperty("ReviewKey").GetString());
+            Assert.AreEqual("", secondCase.GetProperty("Name").GetString());
+            foreach (var excluded in new[] { "AnythingLLM", "SourceDocPath", "private-source-folder",
+                "workspace-user-not-for-export", "requirement-user-not-for-export", "case-assignee-not-for-export",
+                "raw-ai-response-not-for-export", "omitted-requirement-text" })
+                Assert.IsFalse(text.Contains(excluded, StringComparison.Ordinal), excluded);
+            Assert.AreEqual(before, File.ReadAllText(_path));
+            _jama.VerifyNoOtherCalls();
+            _generation.VerifyNoOtherCalls();
+            _persistence.VerifyNoOtherCalls();
+            StringAssert.Contains(vm.DraftWorkflowStatus, "Nothing was uploaded");
+            Assert.IsFalse(vm.IsDraftWorkflowBusy);
+        }
+        finally { File.Delete(exportPath); }
+    }
+
+    [TestMethod]
+    public async Task ReviewExport_NoCasesOrCanceledDialogLeavesFilesUnchanged()
+    {
+        var before = File.ReadAllText(_path);
+        var vm = Create();
+        await vm.ExportReviewPackageCommand.ExecuteAsync(null);
+        StringAssert.Contains(vm.DraftWorkflowStatus, "No requirements have generated cases");
+        _fileDialog.Verify(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        _requirement.GeneratedTestCases.Add(new() { Id = "TC-1" });
+
+        await vm.ExportReviewPackageCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(vm.DraftWorkflowStatus, "canceled");
+        Assert.AreEqual(before, File.ReadAllText(_path));
+        Assert.IsFalse(vm.IsDraftWorkflowBusy);
+        _jama.VerifyNoOtherCalls();
+        _persistence.VerifyNoOtherCalls();
+    }
+
+    [DataTestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ReviewExport_RejectsProjectAndOtherNonTextOutput(bool currentProject)
+    {
+        var before = File.ReadAllText(_path);
+        _requirement.GeneratedTestCases.Add(new() { Id = "TC-1" });
+        _fileDialog.Setup(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
+            .Returns(currentProject ? _path : _path + ".tcex.json");
+        var vm = Create();
+
+        await vm.ExportReviewPackageCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(vm.DraftWorkflowStatus, currentProject ? "cannot overwrite" : "Choose a .txt file");
+        Assert.AreEqual(before, File.ReadAllText(_path));
+        Assert.IsFalse(File.Exists(_path + ".tcex.json"));
+        _jama.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task ReviewExport_FailedReplacementPreservesExistingOutputAndCleansTemporaryFile()
+    {
+        var exportDirectory = _path + ".review";
+        Directory.CreateDirectory(exportDirectory);
+        var exportPath = Path.Combine(exportDirectory, "package.txt");
+        File.WriteAllText(exportPath, "Previous export");
+        try
+        {
+            _requirement.GeneratedTestCases.Add(new() { Id = "TC-1" });
+            _fileDialog.Setup(dialog => dialog.ShowSaveFile(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).Returns(exportPath);
+            var vm = Create();
+            using (new FileStream(exportPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await vm.ExportReviewPackageCommand.ExecuteAsync(null);
+            }
+
+            Assert.AreEqual("Previous export", File.ReadAllText(exportPath));
+            StringAssert.Contains(vm.DraftWorkflowStatus, "Review export failed");
+            Assert.AreEqual(0, Directory.GetFiles(exportDirectory, ".r2t2-review-*.tmp").Length);
+            Assert.IsFalse(vm.IsDraftWorkflowBusy);
+        }
+        finally
+        {
+            File.Delete(exportPath);
+            Directory.Delete(exportDirectory);
+        }
+    }
+
+    [TestMethod]
     public async Task SchemaExport_SavesLocalIndexUsingExistingJamaService()
     {
         var exportPath = _path + ".schema.json";
@@ -528,6 +679,7 @@ public class WorkshopDraftMilestoneTests
 
         Assert.IsFalse(vm.SelectAllDraftRequirementsCommand.CanExecute(null));
         Assert.IsFalse(vm.ClearDraftRequirementSelectionCommand.CanExecute(null));
+        Assert.IsFalse(vm.ExportReviewPackageCommand.CanExecute(null));
         Assert.AreEqual(2, notifications);
 
         if (batch) vm.IsDraftWorkflowBusy = false;
@@ -535,6 +687,7 @@ public class WorkshopDraftMilestoneTests
 
         Assert.IsTrue(vm.SelectAllDraftRequirementsCommand.CanExecute(null));
         Assert.IsTrue(vm.ClearDraftRequirementSelectionCommand.CanExecute(null));
+        Assert.IsTrue(vm.ExportReviewPackageCommand.CanExecute(null));
         Assert.AreEqual(4, notifications);
     }
 
@@ -553,6 +706,8 @@ public class WorkshopDraftMilestoneTests
             .Single(button => (string?)button.Attribute("Content") == "Select All").Attribute("Command"));
         Assert.AreEqual("{Binding ClearDraftRequirementSelectionCommand}", (string?)tab.Descendants(p + "Button")
             .Single(button => (string?)button.Attribute("Content") == "Clear Selection").Attribute("Command"));
+        Assert.AreEqual("{Binding ExportReviewPackageCommand}", (string?)tab.Descendants(p + "Button")
+            .Single(button => (string?)button.Attribute("Content") == "Export Review Package").Attribute("Command"));
     }
 
     private WorkshopReproViewModel Create()

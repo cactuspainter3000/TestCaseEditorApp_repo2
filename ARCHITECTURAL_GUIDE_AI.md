@@ -55,6 +55,10 @@ Large execution histories can take time to export; **Cancel Schema Export** canc
 
 ### Local AI-assisted test planning
 
+**Engineering review export:** In **Draft Test Case Delivery**, choose **Export Review Package** and save a `.txt` file. This is readable, indented JSON text containing **all current requirements with generated local cases**, independent of checkbox selection; a saved project, Jama connection, and AI provider are not required. It includes current in-memory edits, IDs and requirement-to-case nesting, source document filename/level/section, rationale, verification methods, relationship text, tables/supporting text, recorded assumptions/questions and ATP derivation gaps, case text, legacy step fields, and structured steps/expected results/notes. Package-local review keys distinguish repeated or missing case IDs without repairing them. Counts identify requirements omitted because they have no local cases. Empty fields remain visible; this is evidence for review, not validation or confirmed remote traceability.
+
+The export does not save/change the project, call Jama/AI, or upload anything. It excludes connection settings, local project paths, source attachments, raw AI conversations, user/assignee metadata fields, and plans/runs. Source-document metadata is reduced to filenames, but free-text content is **not automatically anonymized or redacted** and may contain sensitive details. Inspect/sanitize the file and follow organizational policy before sharing or moving it to any drive. Export cannot target the open project or a non-`.txt` file; it replaces an existing text export only after its temporary file has been completely written.
+
 After generating all cases for the intended scope:
 
 1. In **Draft Test Case Delivery**, load requirements and check the requirements to organize. Each scoped requirement must have at least one generated case.
