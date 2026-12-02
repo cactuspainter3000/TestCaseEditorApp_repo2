@@ -13,13 +13,13 @@ public static class RequirementEngineeringReviewService
         ArgumentNullException.ThrowIfNull(requirement);
         if (requirement.EngineeringReview != null)
             throw new InvalidOperationException("A review already exists. Reopen it explicitly to preserve its findings and decisions.");
-        requirement.EngineeringReview = new() { SourceSnapshot = CaptureSource(requirement) };
+        requirement.EngineeringReview = new() { SourceSnapshot = CaptureSourceSnapshot(requirement) };
     }
 
     public static void ReopenForCurrentSource(Requirement requirement)
     {
         var review = RequireReview(requirement);
-        review.SourceSnapshot = CaptureSource(requirement);
+        review.SourceSnapshot = CaptureSourceSnapshot(requirement);
         review.EvaluatedUtc = null;
         review.EngineerReviewedUtc = null;
         review.ReviewedContentFingerprint = null;
@@ -31,7 +31,7 @@ public static class RequirementEngineeringReviewService
         var review = requirement.EngineeringReview;
         if (review == null) return RequirementEngineeringReviewState.NotEvaluated;
         if (review.SourceSnapshot == null) return RequirementEngineeringReviewState.NotEvaluated;
-        if (JsonSerializer.Serialize(review.SourceSnapshot.Value) != JsonSerializer.Serialize(CaptureSource(requirement)))
+        if (JsonSerializer.Serialize(review.SourceSnapshot.Value) != JsonSerializer.Serialize(CaptureSourceSnapshot(requirement)))
             return RequirementEngineeringReviewState.Stale;
         if (!review.EvaluatedUtc.HasValue) return RequirementEngineeringReviewState.InProgress;
         if (HasBlockingItems(review)) return RequirementEngineeringReviewState.ChangesNeeded;
@@ -153,19 +153,23 @@ public static class RequirementEngineeringReviewService
             review.Findings, review.Evidence, review.Decisions
         }))));
 
-    private static JsonElement CaptureSource(Requirement requirement) => JsonSerializer.SerializeToElement(new
+    public static JsonElement CaptureSourceSnapshot(Requirement requirement)
     {
-        requirement.Item, requirement.ApiId, requirement.Name, requirement.Description, requirement.RequirementType,
-        requirement.Version, requirement.CurrentVersion, requirement.Rationale, requirement.Allocations, requirement.Allocation,
-        requirement.SourceDocumentName, requirement.SourceDocumentLevel, requirement.SourceSection,
-        requirement.Heading, requirement.SourcePrefix, requirement.SourcePrefixType, requirement.SourcePrefixEvidence,
-        requirement.TraceReference, requirement.SourceJamaItemId, requirement.SourceAttachmentId,
-        requirement.SafetyRequirement, requirement.SafetyRationale, requirement.SecurityRequirement,
-        requirement.SecurityRationale, requirement.ExportControlled, requirement.UpstreamRelationshipsText,
-        requirement.RelationshipsText, requirement.Method, requirement.VerificationMethodText, requirement.VerificationMethodRaw,
-        VerificationMethods = requirement.VerificationMethods.OrderBy(method => method),
-        requirement.Tables, requirement.LooseContent, requirement.AtpDerivation,
-        SelectedAssumptionKeys = requirement.SelectedAssumptionKeys.OrderBy(key => key, StringComparer.Ordinal),
-        Questions = requirement.ClarifyingQuestions.OrderBy(question => question.Id)
-    });
+        ArgumentNullException.ThrowIfNull(requirement);
+        return JsonSerializer.SerializeToElement(new
+        {
+            requirement.Item, requirement.ApiId, requirement.Name, requirement.Description, requirement.RequirementType,
+            requirement.Version, requirement.CurrentVersion, requirement.Rationale, requirement.Allocations, requirement.Allocation,
+            requirement.SourceDocumentName, requirement.SourceDocumentLevel, requirement.SourceSection,
+            requirement.Heading, requirement.SourcePrefix, requirement.SourcePrefixType, requirement.SourcePrefixEvidence,
+            requirement.TraceReference, requirement.SourceJamaItemId, requirement.SourceAttachmentId,
+            requirement.SafetyRequirement, requirement.SafetyRationale, requirement.SecurityRequirement,
+            requirement.SecurityRationale, requirement.ExportControlled, requirement.UpstreamRelationshipsText,
+            requirement.RelationshipsText, requirement.Method, requirement.VerificationMethodText, requirement.VerificationMethodRaw,
+            VerificationMethods = requirement.VerificationMethods.OrderBy(method => method),
+            requirement.Tables, requirement.LooseContent, requirement.AtpDerivation,
+            SelectedAssumptionKeys = requirement.SelectedAssumptionKeys.OrderBy(key => key, StringComparer.Ordinal),
+            Questions = requirement.ClarifyingQuestions.OrderBy(question => question.Id)
+        });
+    }
 }

@@ -290,7 +290,9 @@ namespace TestCaseEditorApp.MVVM.Domains.Workshop.ViewModels
                 OnPropertyChanged(nameof(TotalCount));
                 RefreshLifecycleCounts();
                 NotifyNavigationCanExecute();
+                RefreshEngineeringReviewEditor();
             };
+            _workspaceContext.WorkspaceChanged += (_, _) => RefreshEngineeringReviewEditor();
 
             // Restore existing current requirement if the mediator already has one loaded
             if (_mediator.CurrentRequirement != null)

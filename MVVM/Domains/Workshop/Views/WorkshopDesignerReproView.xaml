@@ -1918,6 +1918,211 @@
                          Background="{StaticResource Brush.Background.Header}" Foreground="{StaticResource Brush.Text.Primary}"/>
             </Grid>
         </TabItem>
+        <TabItem Header="Engineering Review">
+            <TabItem.Resources>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                </Style>
+                <Style TargetType="TextBox">
+                    <Setter Property="Background" Value="{StaticResource Brush.Background.Menu}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.Border.Subtle}"/>
+                    <Setter Property="Padding" Value="4"/>
+                </Style>
+                <Style TargetType="CheckBox">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                    <Setter Property="Margin" Value="0,3,12,3"/>
+                </Style>
+                <Style TargetType="DataGrid">
+                    <Setter Property="Background" Value="{StaticResource Brush.Background.Menu}"/>
+                    <Setter Property="RowBackground" Value="{StaticResource Brush.Background.Menu}"/>
+                    <Setter Property="AlternatingRowBackground" Value="{StaticResource Brush.Background.Header}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                    <Setter Property="AutoGenerateColumns" Value="False"/>
+                    <Setter Property="CanUserAddRows" Value="False"/>
+                    <Setter Property="CanUserDeleteRows" Value="False"/>
+                    <Setter Property="SelectionMode" Value="Single"/>
+                </Style>
+                <DataTemplate x:Key="ReviewLinkTemplate">
+                    <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}">
+                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                    </CheckBox>
+                </DataTemplate>
+            </TabItem.Resources>
+            <Grid Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Local requirement engineering review" FontWeight="Bold" Foreground="{StaticResource Brush.Accent.Primary}"/>
+                    <TextBlock Text="Manual review, separate from AI analysis. Only checked areas are evaluated. Engineer-reviewed does not mean complete coverage, approved test cases, execution readiness, or Jama approval."
+                               TextWrapping="Wrap" Margin="0,4"/>
+                    <ComboBox ItemsSource="{Binding Requirements}" SelectedItem="{Binding SelectedRequirement, Mode=TwoWay}"
+                              IsEnabled="{Binding CanEditDraftSelection}" MaxDropDownHeight="300" Margin="0,4">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock><Run Text="{Binding Item, Mode=OneWay}"/><Run Text=" - "/><Run Text="{Binding Name, Mode=OneWay}"/></TextBlock>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <WrapPanel>
+                        <Button Content="Load / Start Review" Command="{Binding LoadEngineeringReviewCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Discard Editor Changes" Command="{Binding DiscardEngineeringReviewEditsCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Reopen Against Current Source" Command="{Binding ReopenEngineeringReviewCommand}" Padding="8,4" Margin="0,0,8,4"
+                                ToolTip="Explicitly capture current requirement content, retaining findings and decisions for reassessment. Clears evaluation/review stamps in the editor; save to persist."/>
+                        <Button Content="Validate Draft" Command="{Binding ValidateEngineeringReviewCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Save Draft" Command="{Binding SaveEngineeringReviewDraftCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                        <Button Content="Complete Evaluation and Save" Command="{Binding CompleteEngineeringEvaluationCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding EngineeringReviewTargetLabel}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding EngineeringReviewStateText}" TextWrapping="Wrap" Foreground="{StaticResource Brush.Accent.Primary}" Margin="0,4"/>
+                    <TextBlock Text="{Binding EngineeringReviewStatus}" TextWrapping="Wrap" Margin="0,4"/>
+                </StackPanel>
+                <WrapPanel Grid.Row="1" Margin="0,4" IsEnabled="{Binding CanEditEngineeringReview}">
+                    <CheckBox Content="I have personally reviewed the evaluated scope and its recorded decisions."
+                              IsChecked="{Binding IsEngineeringReviewConfirmed}"/>
+                    <Button Content="Record Engineer Review and Save" Command="{Binding SaveEngineerReviewedRequirementCommand}" Padding="8,4"/>
+                </WrapPanel>
+                <TabControl Grid.Row="2" IsEnabled="{Binding CanEditEngineeringReview}">
+                    <TabItem Header="Review Summary">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="6">
+                                <TextBlock Text="Requirement intent"/>
+                                <TextBox Text="{Binding EngineeringReviewDraft.Intent, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"/>
+                                <TextBlock Text="Requirement category" Margin="0,6,0,0"/>
+                                <ComboBox ItemsSource="{Binding EngineeringReviewCategories}" SelectedItem="{Binding EngineeringReviewDraft.Category, UpdateSourceTrigger=PropertyChanged}"/>
+                                <TextBlock Text="Disposition" Margin="0,6,0,0"/>
+                                <ComboBox ItemsSource="{Binding EngineeringReviewDispositions}" SelectedItem="{Binding EngineeringReviewDraft.Disposition, UpdateSourceTrigger=PropertyChanged}"/>
+                                <TextBlock Text="Disposition rationale" Margin="0,6,0,0"/>
+                                <TextBox Text="{Binding EngineeringReviewDraft.DispositionRationale, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"/>
+                                <TextBlock Text="Proposed verification approach (not an approved procedure)" Margin="0,6,0,0"/>
+                                <TextBox Text="{Binding EngineeringReviewDraft.VerificationApproach, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"/>
+                                <TextBlock Text="Areas actually evaluated; unchecked areas remain unassessed" Margin="0,8,0,0"/>
+                                <ItemsControl ItemsSource="{Binding EngineeringReviewAreaSelections}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><CheckBox Content="{Binding Area}" IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Margin="0,8,0,0"><Run Text="Last recorded evaluation (UTC): "/><Run Text="{Binding EngineeringReviewDraft.EvaluatedUtc, Mode=OneWay}"/></TextBlock>
+                                <TextBlock><Run Text="Last recorded engineer review (UTC): "/><Run Text="{Binding EngineeringReviewDraft.EngineerReviewedUtc, Mode=OneWay}"/></TextBlock>
+                                <TextBlock Text="Historical timestamps alone do not establish current review status; edits or source changes can invalidate them." TextWrapping="Wrap" Margin="0,4"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Findings">
+                        <Grid Margin="4">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                            <WrapPanel Grid.ColumnSpan="2">
+                                <Button Content="Add Finding" Command="{Binding AddEngineeringFindingCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                <Button Content="Remove Selected Finding" Command="{Binding RemoveEngineeringFindingCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                            </WrapPanel>
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding EngineeringReviewDraft.Findings}" SelectedItem="{Binding SelectedEngineeringFinding}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Finding" Binding="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Width="2*" MinWidth="160"/>
+                                    <DataGridTemplateColumn Header="Area" Width="140">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.EngineeringReviewAreas, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                      SelectedItem="{Binding Area, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Severity" Width="90">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.EngineeringReviewSeverities, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                      SelectedItem="{Binding Severity, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Status" Width="110">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.EngineeringFindingStatuses, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                      SelectedItem="{Binding Status, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridCheckBoxColumn Header="Blocks verification" Binding="{Binding BlocksVerification, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="8,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Selected finding: resolution / non-applicability rationale" TextWrapping="Wrap"/>
+                                    <TextBox Text="{Binding SelectedEngineeringFinding.ResolutionRationale, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70"/>
+                                    <TextBlock Text="Link supporting evidence" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                                    <ItemsControl ItemsSource="{Binding FindingEvidenceLinks}" ItemTemplate="{StaticResource ReviewLinkTemplate}"/>
+                                    <TextBlock Text="Link decision items" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                                    <ItemsControl ItemsSource="{Binding FindingDecisionLinks}" ItemTemplate="{StaticResource ReviewLinkTemplate}"/>
+                                    <TextBlock Text="Link existing clarification questions" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                                    <ItemsControl ItemsSource="{Binding FindingQuestionLinks}" ItemTemplate="{StaticResource ReviewLinkTemplate}"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Evidence">
+                        <DockPanel Margin="4">
+                            <TextBlock DockPanel.Dock="Top" Text="Identify the actual source, revision and section. An evidence reference is not proof that its contents have been verified." TextWrapping="Wrap" Margin="0,4"/>
+                            <WrapPanel DockPanel.Dock="Top">
+                                <Button Content="Add Evidence" Command="{Binding AddEngineeringEvidenceCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                <Button Content="Remove Selected Evidence" Command="{Binding RemoveEngineeringEvidenceCommand}" Padding="8,4" Margin="0,0,8,4"
+                                        ToolTip="Also removes links to this evidence from findings and decisions in this editor."/>
+                            </WrapPanel>
+                            <DataGrid ItemsSource="{Binding EngineeringReviewDraft.Evidence}" SelectedItem="{Binding SelectedEngineeringEvidence}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Source reference" Binding="{Binding Reference, UpdateSourceTrigger=PropertyChanged}" Width="2*"/>
+                                    <DataGridTextColumn Header="Revision" Binding="{Binding Revision, UpdateSourceTrigger=PropertyChanged}" Width="90"/>
+                                    <DataGridTextColumn Header="Section" Binding="{Binding Section, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
+                                    <DataGridTextColumn Header="Relevance / supporting evidence" Binding="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Width="3*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Decisions">
+                        <Grid Margin="4">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                            <WrapPanel Grid.ColumnSpan="2">
+                                <Button Content="Add Decision" Command="{Binding AddEngineeringDecisionCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                <Button Content="Remove Selected Decision" Command="{Binding RemoveEngineeringDecisionCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                <TextBlock Text="Deferred blocking decisions remain unresolved." VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding EngineeringReviewDraft.Decisions}" SelectedItem="{Binding SelectedEngineeringDecision}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Decision needed" Binding="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="180"/>
+                                    <DataGridTemplateColumn Header="Status" Width="110">
+                                        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.EngineeringDecisionStatuses, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                      SelectedItem="{Binding Status, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridCheckBoxColumn Header="Blocks verification" Binding="{Binding BlocksVerification, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="8,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Selected decision: resolution or deferral rationale" TextWrapping="Wrap"/>
+                                    <TextBox Text="{Binding SelectedEngineeringDecision.Resolution, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100"/>
+                                    <TextBlock Text="Link supporting evidence" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                                    <ItemsControl ItemsSource="{Binding DecisionEvidenceLinks}" ItemTemplate="{StaticResource ReviewLinkTemplate}"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Source and Questions">
+                        <Grid Margin="4">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <TextBlock Text="Local requirement content loaded into this editor (read-only)" Margin="0,4"/>
+                            <TextBox Grid.Row="1" Text="{Binding EngineeringReviewSourceText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                            <TextBlock Grid.Row="2" Text="Existing questions and answers (read-only; link to findings rather than copying)" TextWrapping="Wrap" Margin="0,6"/>
+                            <DataGrid Grid.Row="3" ItemsSource="{Binding EngineeringReviewQuestions}" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Question" Binding="{Binding Text}" Width="2*"/>
+                                    <DataGridTextColumn Header="Recorded answer" Binding="{Binding Answer}" Width="2*"/>
+                                    <DataGridCheckBoxColumn Header="Assumption" Binding="{Binding MarkedAsAssumption}" Width="100"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+            </Grid>
+        </TabItem>
         <TabItem Header="Local Test Planning">
             <TabItem.Resources>
                 <Style TargetType="DataGrid">

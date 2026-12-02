@@ -196,6 +196,41 @@ public class RequirementEngineeringReviewTests
         Assert.IsNull(review.EngineerReviewedUtc);
     }
 
+    [TestMethod]
+    public void LegacyReviewedFingerprint_RemainsValidWithObservableReviewRecords()
+    {
+        var requirement = Source();
+        RequirementEngineeringReviewService.Start(requirement);
+        var review = requirement.EngineeringReview!;
+        review.Intent = "Review existing input";
+        review.Category = RequirementReviewCategory.Capability;
+        review.Disposition = RequirementReviewDisposition.Retain;
+        review.DispositionRationale = "Supported";
+        review.VerificationApproach = "Inspect";
+        review.EvaluatedAreas.Add(RequirementReviewArea.Clarity);
+        var decisionId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        review.Findings.Add(new()
+        {
+            Id = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            Area = RequirementReviewArea.Clarity, Description = "Recorded issue",
+            Status = RequirementReviewFindingStatus.Resolved, ResolutionRationale = "Addressed",
+            DecisionIds = [decisionId]
+        });
+        review.Decisions.Add(new()
+        {
+            Id = decisionId, Description = "Scope", Status = RequirementReviewDecisionStatus.Resolved,
+            Resolution = "Agreed"
+        });
+        review.EvaluatedUtc = review.EngineerReviewedUtc = DateTime.UtcNow;
+        // Fingerprint produced by the pre-editor model's persisted property order.
+        review.ReviewedContentFingerprint = "E04749539F2FB3F4AFAFB1BDD45202A9B156FABA95A661E3B9C4D0E74EB86861";
+
+        var restored = JsonSerializer.Deserialize<Requirement>(JsonSerializer.Serialize(requirement))!;
+
+        Assert.AreEqual(RequirementEngineeringReviewState.EngineerReviewed,
+            RequirementEngineeringReviewService.GetState(restored));
+    }
+
     private static Requirement Source() => new()
     {
         Item = "R1", Name = "Configuration record", ApiId = "123",
