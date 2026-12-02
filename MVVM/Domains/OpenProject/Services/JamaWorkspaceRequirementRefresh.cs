@@ -20,7 +20,7 @@ namespace TestCaseEditorApp.MVVM.Domains.OpenProject.Services
         {
             var classified = cachedRequirements
                 .Where(requirement => requirement.SourceDocumentLevel is RequirementSourceLevel.L0 or RequirementSourceLevel.L1 ||
-                    requirement.GeneratedTestCases.Count > 0)
+                    requirement.GeneratedTestCases.Count > 0 || requirement.EngineeringReview != null)
                 .ToList();
             var published = classified
                 .Select(requirement => (Id: GetJamaId(requirement), Requirement: requirement))
@@ -75,6 +75,12 @@ namespace TestCaseEditorApp.MVVM.Domains.OpenProject.Services
                 remote.ClarifyingQuestions = local.ClarifyingQuestions;
                 remote.Analysis = local.Analysis;
                 remote.CurrentResponse = local.CurrentResponse;
+            }
+            remote.EngineeringReview = local.EngineeringReview;
+            if (local.EngineeringReview != null)
+            {
+                remote.SelectedAssumptionKeys = local.SelectedAssumptionKeys;
+                remote.ClarifyingQuestions = local.ClarifyingQuestions;
             }
             if (local.GeneratedTestCases != null)
             {

@@ -9,6 +9,39 @@ namespace TestCaseEditorApp.Tests;
 public class JamaWorkspaceRequirementRefreshTests
 {
     [TestMethod]
+    public void ReviewWithoutCases_SurvivesRefreshAndRetainsQuestionLinksWhileRemoteChangesMakeItStale()
+    {
+        var local = new Requirement
+        {
+            ApiId = "123", Item = "R1", Description = "Original statement",
+            ClarifyingQuestions = [new() { Text = "Which configuration?", Answer = "A" }]
+        };
+        RequirementEngineeringReviewService.Start(local);
+        var review = local.EngineeringReview!;
+        review.Findings.Add(new()
+        {
+            Description = "Resolve scope", Area = RequirementReviewArea.Scope,
+            QuestionIds = [local.ClarifyingQuestions[0].Id]
+        });
+        review.EvaluatedAreas.Add(RequirementReviewArea.Scope);
+        RequirementEngineeringReviewService.CompleteEvaluation(local);
+        var remote = new Requirement { ApiId = "123", Item = "R1", Description = "Revised statement from Jama" };
+
+        var restored = Reload(new Workspace
+        {
+            Requirements = JamaWorkspaceRequirementRefresh.Merge([local], [remote])
+        }).Requirements.Single();
+
+        Assert.AreEqual("Revised statement from Jama", restored.Description);
+        Assert.AreEqual(review.Id, restored.EngineeringReview!.Id);
+        Assert.AreEqual(local.ClarifyingQuestions[0].Id, restored.ClarifyingQuestions[0].Id);
+        RequirementEngineeringReviewService.Validate(restored);
+        Assert.AreEqual(RequirementEngineeringReviewState.Stale, RequirementEngineeringReviewService.GetState(restored));
+        var retained = JamaWorkspaceRequirementRefresh.Merge([restored], []);
+        Assert.AreSame(restored, retained.Single());
+    }
+
+    [TestMethod]
     public void OrdinaryJamaRequirement_PreservesLocalDraftsAndPublicationIdsOnRefresh()
     {
         var local = new Requirement { ApiId = "123", Item = "DEMO-REQ-1",

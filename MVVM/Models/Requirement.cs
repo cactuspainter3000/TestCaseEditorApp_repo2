@@ -47,6 +47,9 @@ namespace TestCaseEditorApp.MVVM.Models
         /// Persisted in the workspace so analysis results survive reloads.
         /// </summary>
         public RequirementAnalysis? Analysis { get; set; }
+
+        [ObservableProperty]
+        private RequirementEngineeringReview? engineeringReview;
         
         /// <summary>
         /// Indicates this requirement has been edited and queued for re-analysis.
@@ -69,6 +72,7 @@ namespace TestCaseEditorApp.MVVM.Models
     /// </summary>
     public class ClarifyingQuestionData
     {
+        public Guid Id { get; set; } = Guid.NewGuid();
         public string Text { get; set; } = string.Empty;
         public string? Answer { get; set; }
         public string? Category { get; set; }

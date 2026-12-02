@@ -145,6 +145,12 @@ public class WorkshopDraftMilestoneTests
                 MissingSpecifications = ["tolerance"]
             };
             _requirement.CurrentResponse = new() { Output = "raw-ai-response-not-for-export" };
+            RequirementEngineeringReviewService.Start(_requirement);
+            _requirement.EngineeringReview!.Findings.Add(new()
+            {
+                Area = RequirementReviewArea.SourceSupport, Description = "Tolerance needs an authoritative source",
+                QuestionIds = [_requirement.ClarifyingQuestions[0].Id]
+            });
             _requirement.GeneratedTestCases.Add(new()
             {
                 Id = "TC-1", ApiId = "900", Name = "Verify warning", TestCaseText = "Inject fault",
@@ -176,6 +182,13 @@ public class WorkshopDraftMilestoneTests
             Assert.AreEqual("28 V", first.GetProperty("Tables")[0].GetProperty("Table")[0][1].GetString());
             Assert.AreEqual("tolerance", first.GetProperty("Derivation").GetProperty("MissingSpecifications")[0].GetString());
             Assert.AreEqual("", first.GetProperty("Questions")[0].GetProperty("Answer").GetString());
+            Assert.AreEqual(_requirement.ClarifyingQuestions[0].Id, first.GetProperty("Questions")[0].GetProperty("Id").GetGuid());
+            var exportedReview = first.GetProperty("EngineeringReview");
+            Assert.AreEqual("InProgress", exportedReview.GetProperty("State").GetString());
+            Assert.AreEqual(_requirement.ClarifyingQuestions[0].Id,
+                exportedReview.GetProperty("Findings")[0].GetProperty("QuestionIds")[0].GetGuid());
+            Assert.IsFalse(exportedReview.TryGetProperty("SourceSnapshot", out _));
+            Assert.IsFalse(exportedReview.TryGetProperty("ReviewedContentFingerprint", out _));
             var test = first.GetProperty("Cases")[0];
             Assert.AreEqual("R1.C1", test.GetProperty("ReviewKey").GetString());
             Assert.AreEqual("900", test.GetProperty("ApiId").GetString());

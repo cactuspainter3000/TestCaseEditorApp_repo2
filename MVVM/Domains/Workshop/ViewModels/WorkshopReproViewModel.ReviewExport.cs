@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
 using TestCaseEditorApp.MVVM.Models;
+using TestCaseEditorApp.Services;
 
 namespace TestCaseEditorApp.MVVM.Domains.Workshop.ViewModels;
 
@@ -40,7 +41,7 @@ public partial class WorkshopReproViewModel
             var package = new
             {
                 Format = "R2T2 engineering review package",
-                FormatVersion = 1,
+                FormatVersion = 2,
                 CapturedUtc = DateTime.UtcNow,
                 Notice = "Contains engineering content, not anonymized or automatically redacted. Inspect and sanitize before sharing, and use only approved transfer/storage locations. No automatic upload.",
                 Scope = "All current requirements with generated local cases, regardless of checkbox selection. Includes current in-memory edits; does not save the project.",
@@ -98,9 +99,38 @@ public partial class WorkshopReproViewModel
                     requirement.SelectedAssumptionKeys,
                     Questions = requirement.ClarifyingQuestions.Select(question => new
                     {
-                        question.Text, question.Answer, question.Category, question.Severity,
+                        question.Id, question.Text, question.Answer, question.Category, question.Severity,
                         question.Rationale, question.MarkedAsAssumption, question.IsSubmitted, question.Options
                     }),
+                    EngineeringReview = requirement.EngineeringReview == null ? null : new
+                    {
+                        requirement.EngineeringReview.Id,
+                        State = RequirementEngineeringReviewService.GetState(requirement).ToString(),
+                        requirement.EngineeringReview.CreatedUtc,
+                        requirement.EngineeringReview.EvaluatedUtc,
+                        requirement.EngineeringReview.EngineerReviewedUtc,
+                        requirement.EngineeringReview.Intent,
+                        requirement.EngineeringReview.Category,
+                        requirement.EngineeringReview.Disposition,
+                        requirement.EngineeringReview.DispositionRationale,
+                        requirement.EngineeringReview.VerificationApproach,
+                        EvaluatedAreas = requirement.EngineeringReview.EvaluatedAreas.OrderBy(area => area),
+                        Findings = requirement.EngineeringReview.Findings.Select(finding => new
+                        {
+                            finding.Id, finding.Area, finding.Severity, finding.Description, finding.Status,
+                            finding.BlocksVerification, finding.ResolutionRationale,
+                            finding.EvidenceIds, finding.DecisionIds, finding.QuestionIds
+                        }),
+                        Evidence = requirement.EngineeringReview.Evidence.Select(evidence => new
+                        {
+                            evidence.Id, evidence.Reference, evidence.Revision, evidence.Section, evidence.Description
+                        }),
+                        Decisions = requirement.EngineeringReview.Decisions.Select(decision => new
+                        {
+                            decision.Id, decision.Description, decision.Status, decision.BlocksVerification,
+                            decision.Resolution, decision.EvidenceIds
+                        })
+                    },
                     Derivation = requirement.AtpDerivation == null ? null : new
                     {
                         requirement.AtpDerivation.SourceAtpStep,
