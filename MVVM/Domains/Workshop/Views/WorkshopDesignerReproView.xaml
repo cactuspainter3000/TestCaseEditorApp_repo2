@@ -1920,8 +1920,27 @@
         </TabItem>
         <TabItem Header="Engineering Review">
             <TabItem.Resources>
+                <Style x:Key="ReviewGuidance" TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Secondary}"/>
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                    <Setter Property="Margin" Value="0,3,0,6"/>
+                </Style>
                 <Style TargetType="TextBlock">
                     <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                </Style>
+                <Style TargetType="ComboBox">
+                    <Style.Resources>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource Brush.Text.OnLight}"/>
+                        </Style>
+                    </Style.Resources>
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.OnLight}"/>
+                    <Setter Property="Background" Value="{StaticResource Brush.Background.Card}"/>
+                </Style>
+                <Style TargetType="DataGridColumnHeader">
+                    <Setter Property="Background" Value="{StaticResource Brush.Background.Menu.Selected}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Brush.Text.Primary}"/>
+                    <Setter Property="Padding" Value="6"/>
                 </Style>
                 <Style TargetType="TextBox">
                     <Setter Property="Background" Value="{StaticResource Brush.Background.Menu}"/>
@@ -1954,9 +1973,10 @@
                     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <StackPanel>
-                    <TextBlock Text="Local requirement engineering review" FontWeight="Bold" Foreground="{StaticResource Brush.Accent.Primary}"/>
-                    <TextBlock Text="Manual review, separate from AI analysis. Only checked areas are evaluated. Engineer-reviewed does not mean complete coverage, approved test cases, execution readiness, or Jama approval."
+                    <TextBlock Text="Review a requirement before relying on it to develop test cases" FontWeight="Bold" Foreground="{StaticResource Brush.Accent.Primary}"/>
+                    <TextBlock Text="Is this requirement clear, supported by its sources, and capable of being verified? Record your assessment and unresolved gaps here. This reviews one requirement, not a document summary or test results, and does not approve test cases or publish to Jama."
                                TextWrapping="Wrap" Margin="0,4"/>
+                    <TextBlock Text="Start here: select a requirement, then choose Load / Start Review."/>
                     <ComboBox ItemsSource="{Binding Requirements}" SelectedItem="{Binding SelectedRequirement, Mode=TwoWay}"
                               IsEnabled="{Binding CanEditDraftSelection}" MaxDropDownHeight="300" Margin="0,4">
                         <ComboBox.ItemTemplate>
@@ -1983,27 +2003,51 @@
                               IsChecked="{Binding IsEngineeringReviewConfirmed}"/>
                     <Button Content="Record Engineer Review and Save" Command="{Binding SaveEngineerReviewedRequirementCommand}" Padding="8,4"/>
                 </WrapPanel>
-                <TabControl Grid.Row="2" IsEnabled="{Binding CanEditEngineeringReview}">
+                <TabControl Grid.Row="2" IsEnabled="{Binding CanEditEngineeringReview}"
+                            Background="{StaticResource Brush.Background.Menu}" Foreground="{StaticResource Brush.Text.Primary}"
+                            BorderBrush="{StaticResource Brush.Border.Default}">
                     <TabItem Header="Review Summary">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer x:Name="EngineeringReviewSummarySurface" VerticalScrollBarVisibility="Auto"
+                                      Background="{StaticResource Brush.Background.Menu}">
                             <StackPanel Margin="6">
-                                <TextBlock Text="Requirement intent"/>
-                                <TextBox Text="{Binding EngineeringReviewDraft.Intent, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"/>
-                                <TextBlock Text="Requirement category" Margin="0,6,0,0"/>
+                                <TextBlock x:Name="EngineeringReviewSummaryHeading" Text="Review Summary: your assessment of the loaded requirement"
+                                           FontWeight="Bold" TextWrapping="Wrap"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Read the requirement below, then work through the questions. This form does not rewrite the requirement. Record only what you can support; unknowns belong in Findings or Decisions. You can save an unfinished draft."/>
+                                <TextBlock Text="{Binding EngineeringReviewTargetLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="Requirement text (loaded copy, read-only)" Margin="0,4,0,0"/>
+                                <TextBox Text="{Binding EngineeringReviewRequirementText, Mode=OneWay}" IsReadOnly="True"
+                                         AutomationProperties.Name="Requirement being reviewed"
+                                         TextWrapping="Wrap" MinHeight="64" MaxHeight="160" VerticalScrollBarVisibility="Auto"/>
+                                <TextBlock Text="1. What is this requirement trying to achieve?" FontWeight="SemiBold" Margin="0,10,0,0"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Requirement intent: describe the intended outcome in your own words, not a test procedure. Example only: 'Associate each test result with the configuration tested.'"/>
+                                <TextBox Text="{Binding EngineeringReviewDraft.Intent, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"
+                                         AutomationProperties.Name="Requirement intent"/>
+                                <TextBlock Text="2. What kind of requirement is it?" FontWeight="SemiBold" Margin="0,6,0,0"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Capability = what the system does; Performance = how well; Interface = a connection or exchange; Constraint = a mandated restriction; ProcessObligation = work someone must perform. Leave Unspecified while unsure."/>
                                 <ComboBox ItemsSource="{Binding EngineeringReviewCategories}" SelectedItem="{Binding EngineeringReviewDraft.Category, UpdateSourceTrigger=PropertyChanged}"/>
-                                <TextBlock Text="Disposition" Margin="0,6,0,0"/>
+                                <TextBlock Text="3. What should happen to this requirement?" FontWeight="SemiBold" Margin="0,6,0,0"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Disposition is your recommendation: Retain = keep as written; Clarify = resolve unclear or missing meaning; Decompose = split into separate obligations; MoveToProcessArtifact = manage as a procedure or other process obligation. These choices do not edit or move the requirement."/>
                                 <ComboBox ItemsSource="{Binding EngineeringReviewDispositions}" SelectedItem="{Binding EngineeringReviewDraft.Disposition, UpdateSourceTrigger=PropertyChanged}"/>
-                                <TextBlock Text="Disposition rationale" Margin="0,6,0,0"/>
-                                <TextBox Text="{Binding EngineeringReviewDraft.DispositionRationale, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"/>
-                                <TextBlock Text="Proposed verification approach (not an approved procedure)" Margin="0,6,0,0"/>
-                                <TextBox Text="{Binding EngineeringReviewDraft.VerificationApproach, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"/>
-                                <TextBlock Text="Areas actually evaluated; unchecked areas remain unassessed" Margin="0,8,0,0"/>
+                                <TextBlock Text="4. Why do you recommend that action?" FontWeight="SemiBold" Margin="0,6,0,0"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Disposition rationale: explain the reason and cite the source or finding that supports it. Example only: 'Clarify because the source does not define the applicable operating conditions.'"/>
+                                <TextBox Text="{Binding EngineeringReviewDraft.DispositionRationale, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                         AutomationProperties.Name="Disposition rationale"/>
+                                <TextBlock Text="5. How could someone establish whether it is met?" FontWeight="SemiBold" Margin="0,6,0,0"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Proposed verification approach: describe a possible inspection, analysis, demonstration or test and the evidence it would produce. This is not an approved procedure. Do not invent acceptance limits; record missing criteria as findings."/>
+                                <TextBox Text="{Binding EngineeringReviewDraft.VerificationApproach, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                         AutomationProperties.Name="Proposed verification approach"/>
+                                <TextBlock Text="6. Which questions did you actually assess?" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Check an area only after examining it, even if you found a problem. Checked means assessed, not passed. Unchecked means not assessed, not failed. Do not check every area merely to complete the form."/>
                                 <ItemsControl ItemsSource="{Binding EngineeringReviewAreaSelections}">
-                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate><CheckBox Content="{Binding Area}" IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}">
+                                                <TextBlock Text="{Binding Prompt}" TextWrapping="Wrap"/>
+                                            </CheckBox>
+                                        </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Next: Save Draft preserves unfinished work. Complete Evaluation and Save records that you assessed the checked areas; gaps may remain open. Record Engineer Review and Save requires your explicit confirmation and resolution of blocking findings/decisions. None of these actions establishes complete coverage or execution readiness. The top Save Project button does not capture unsaved editor changes."/>
                                 <TextBlock Margin="0,8,0,0"><Run Text="Last recorded evaluation (UTC): "/><Run Text="{Binding EngineeringReviewDraft.EvaluatedUtc, Mode=OneWay}"/></TextBlock>
                                 <TextBlock><Run Text="Last recorded engineer review (UTC): "/><Run Text="{Binding EngineeringReviewDraft.EngineerReviewedUtc, Mode=OneWay}"/></TextBlock>
                                 <TextBlock Text="Historical timestamps alone do not establish current review status; edits or source changes can invalidate them." TextWrapping="Wrap" Margin="0,4"/>
@@ -2014,10 +2058,14 @@
                         <Grid Margin="4">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-                            <WrapPanel Grid.ColumnSpan="2">
-                                <Button Content="Add Finding" Command="{Binding AddEngineeringFindingCommand}" Padding="8,4" Margin="0,0,8,4"/>
-                                <Button Content="Remove Selected Finding" Command="{Binding RemoveEngineeringFindingCommand}" Padding="8,4" Margin="0,0,8,4"/>
-                            </WrapPanel>
+                            <StackPanel Grid.ColumnSpan="2">
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="What did you find? Record one specific ambiguity, unsupported claim, conflict or missing detail per finding and link the material you examined. Example only: 'The reviewed source does not define an acceptance threshold.' No findings are required if you assessed an area and found no issues."/>
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="Check Blocks verification if the unresolved issue prevents a defensible verification judgment. Open blocking findings prevent recording engineer-reviewed status; this flag does not disable case generation. Resolved or NotApplicable findings need a rationale."/>
+                                <WrapPanel>
+                                    <Button Content="Add Finding" Command="{Binding AddEngineeringFindingCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                    <Button Content="Remove Selected Finding" Command="{Binding RemoveEngineeringFindingCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                </WrapPanel>
+                            </StackPanel>
                             <DataGrid Grid.Row="1" ItemsSource="{Binding EngineeringReviewDraft.Findings}" SelectedItem="{Binding SelectedEngineeringFinding}">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Finding" Binding="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Width="2*" MinWidth="160"/>
@@ -2058,7 +2106,7 @@
                     </TabItem>
                     <TabItem Header="Evidence">
                         <DockPanel Margin="4">
-                            <TextBlock DockPanel.Dock="Top" Text="Identify the actual source, revision and section. An evidence reference is not proof that its contents have been verified." TextWrapping="Wrap" Margin="0,4"/>
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource ReviewGuidance}" Text="What did you examine? Identify the actual requirement, specification, drawing or other source, its known revision/section, and what it supports. Do not invent missing revisions. A reference is a pointer to evidence, not proof that its contents have been verified. Link these records from Findings or Decisions."/>
                             <WrapPanel DockPanel.Dock="Top">
                                 <Button Content="Add Evidence" Command="{Binding AddEngineeringEvidenceCommand}" Padding="8,4" Margin="0,0,8,4"/>
                                 <Button Content="Remove Selected Evidence" Command="{Binding RemoveEngineeringEvidenceCommand}" Padding="8,4" Margin="0,0,8,4"
@@ -2078,11 +2126,13 @@
                         <Grid Margin="4">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-                            <WrapPanel Grid.ColumnSpan="2">
-                                <Button Content="Add Decision" Command="{Binding AddEngineeringDecisionCommand}" Padding="8,4" Margin="0,0,8,4"/>
-                                <Button Content="Remove Selected Decision" Command="{Binding RemoveEngineeringDecisionCommand}" Padding="8,4" Margin="0,0,8,4"/>
-                                <TextBlock Text="Deferred blocking decisions remain unresolved." VerticalAlignment="Center"/>
-                            </WrapPanel>
+                            <StackPanel Grid.ColumnSpan="2">
+                                <TextBlock Style="{StaticResource ReviewGuidance}" Text="What choice needs to be made? Example only: 'Determine the applicable operating configuration and approved acceptance criterion.' Leave it Open until decided. Once Resolved, record the actual choice, rationale and supporting evidence. Deferred needs a deferral rationale and remains unresolved; blocking Open or Deferred decisions prevent engineer-reviewed status."/>
+                                <WrapPanel>
+                                    <Button Content="Add Decision" Command="{Binding AddEngineeringDecisionCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                    <Button Content="Remove Selected Decision" Command="{Binding RemoveEngineeringDecisionCommand}" Padding="8,4" Margin="0,0,8,4"/>
+                                </WrapPanel>
+                            </StackPanel>
                             <DataGrid Grid.Row="1" ItemsSource="{Binding EngineeringReviewDraft.Decisions}" SelectedItem="{Binding SelectedEngineeringDecision}">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Decision needed" Binding="{Binding Description, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="180"/>

@@ -13,6 +13,20 @@ namespace TestCaseEditorApp.MVVM.Domains.Workshop.ViewModels;
 public partial class EngineeringReviewAreaSelection(RequirementReviewArea area) : ObservableObject
 {
     public RequirementReviewArea Area { get; } = area;
+    public string Prompt => Area switch
+    {
+        RequirementReviewArea.Scope => "Scope - Are the system boundary and responsibilities clear?",
+        RequirementReviewArea.Clarity => "Clarity - Does the wording have one clear meaning?",
+        RequirementReviewArea.SourceSupport => "Source support - Are the stated obligations supported by an identifiable source?",
+        RequirementReviewArea.Completeness => "Completeness - Are necessary conditions, limits and exceptions defined?",
+        RequirementReviewArea.MeasurementPerformance => "Measurement performance - Are ranges, accuracy and uncertainty defined where needed?",
+        RequirementReviewArea.Interfaces => "Interfaces - Are connections, signals and data exchanges defined?",
+        RequirementReviewArea.Operations => "Operations - Are operating conditions, modes and constraints defined?",
+        RequirementReviewArea.Evidence => "Evidence - Is the supporting material identifiable and adequate for this assessment?",
+        RequirementReviewArea.Lifecycle => "Lifecycle - Are applicable maintenance, calibration and support obligations addressed?",
+        RequirementReviewArea.Verifiability => "Verifiability - Could objective evidence establish whether the requirement is met?",
+        _ => throw new ArgumentOutOfRangeException(nameof(Area), Area, "Unsupported review area.")
+    };
     [ObservableProperty] private bool isSelected;
 }
 
@@ -45,6 +59,7 @@ public partial class WorkshopReproViewModel
         JsonSerializer.Serialize(_reviewEditorLoadedSource, new JsonSerializerOptions { WriteIndented = true });
     public string EngineeringReviewTargetLabel => _reviewEditorTarget == null ? "No review loaded." :
         $"Loaded review: {_reviewEditorTarget.Item} - {_reviewEditorSource!.Name}";
+    public string EngineeringReviewRequirementText => _reviewEditorSource?.Description ?? "Load a requirement to see its text here.";
     public string EngineeringReviewStateText
     {
         get
@@ -255,6 +270,7 @@ public partial class WorkshopReproViewModel
         OnPropertyChanged(nameof(EngineeringReviewDraft));
         OnPropertyChanged(nameof(EngineeringReviewSourceText));
         OnPropertyChanged(nameof(EngineeringReviewTargetLabel));
+        OnPropertyChanged(nameof(EngineeringReviewRequirementText));
         OnPropertyChanged(nameof(EngineeringReviewQuestions));
         RefreshEngineeringReviewEditor();
     }
@@ -285,6 +301,7 @@ public partial class WorkshopReproViewModel
         OnPropertyChanged(nameof(EngineeringReviewDraft));
         OnPropertyChanged(nameof(EngineeringReviewSourceText));
         OnPropertyChanged(nameof(EngineeringReviewTargetLabel));
+        OnPropertyChanged(nameof(EngineeringReviewRequirementText));
         OnPropertyChanged(nameof(EngineeringReviewQuestions));
         RefreshEngineeringReviewEditor();
     }

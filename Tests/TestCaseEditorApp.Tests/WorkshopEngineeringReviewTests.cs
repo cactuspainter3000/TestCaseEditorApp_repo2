@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Xml.Linq;
 using Moq;
@@ -143,7 +144,9 @@ public class WorkshopEngineeringReviewTests
         vm.SaveEngineeringReviewDraftCommand.Execute(null);
         var findingId = vm.EngineeringReviewDraft!.Findings.Single().Id;
         var before = File.ReadAllText(_path);
+        var loadedText = vm.EngineeringReviewRequirementText;
         _requirement.Description += " Updated requirement.";
+        Assert.AreEqual(loadedText, vm.EngineeringReviewRequirementText);
         StringAssert.Contains(vm.EngineeringReviewStateText, "Stale");
 
         vm.SaveEngineeringReviewDraftCommand.Execute(null);
@@ -151,6 +154,7 @@ public class WorkshopEngineeringReviewTests
         StringAssert.Contains(vm.EngineeringReviewStatus, "Reopen Against Current Source");
         Assert.AreEqual(before, File.ReadAllText(_path));
         vm.ReopenEngineeringReviewCommand.Execute(null);
+        Assert.AreEqual(_requirement.Description, vm.EngineeringReviewRequirementText);
         Assert.AreEqual(findingId, vm.EngineeringReviewDraft.Findings.Single().Id);
         Assert.IsNull(vm.EngineeringReviewDraft.EvaluatedUtc);
         vm.SaveEngineeringReviewDraftCommand.Execute(null);
@@ -202,6 +206,7 @@ public class WorkshopEngineeringReviewTests
         Assert.AreEqual("Unsaved intent", vm.EngineeringReviewDraft.Intent);
         vm.DiscardEngineeringReviewEditsCommand.Execute(null);
         Assert.IsNull(vm.EngineeringReviewDraft);
+        Assert.AreEqual("Load a requirement to see its text here.", vm.EngineeringReviewRequirementText);
         Assert.IsNull(_requirement.EngineeringReview);
         Assert.IsNull(Saved().Requirements.Single().EngineeringReview);
     }
@@ -260,6 +265,21 @@ public class WorkshopEngineeringReviewTests
                 var control = (UserControl)XamlReader.Parse(controlXml.ToString());
                 control.DataContext = vm;
                 Render(control);
+                var requirementText = VisualDescendants<TextBox>(control).Single(text =>
+                    text.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == "EngineeringReviewRequirementText");
+                Assert.IsTrue(requirementText.IsReadOnly);
+                Assert.AreEqual(_requirement.Description, requirementText.Text);
+                var surface = VisualDescendants<ScrollViewer>(control).Single(scroll => scroll.Name == "EngineeringReviewSummarySurface");
+                var heading = VisualDescendants<TextBlock>(surface).Single(text => text.Name == "EngineeringReviewSummaryHeading");
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(surface.ActualWidth),
+                    (int)Math.Ceiling(surface.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                var pixel = new byte[4];
+                bitmap.CopyPixels(new Int32Rect(2, 2, 1, 1), pixel, 4, 0);
+                Assert.AreEqual((byte)255, pixel[3], "The review form must paint an opaque background.");
+                var background = Color.FromRgb(pixel[2], pixel[1], pixel[0]);
+                Assert.IsTrue(ContrastRatio(((SolidColorBrush)heading.Foreground).Color, background) >= 4.5,
+                    "Review guidance must be readable against the actual rendered form background.");
                 var intent = VisualDescendants<TextBox>(control).Single(text =>
                     text.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == "EngineeringReviewDraft.Intent");
                 intent.SetCurrentValue(TextBox.TextProperty, "Intent entered through the review editor");
@@ -296,6 +316,19 @@ public class WorkshopEngineeringReviewTests
         element.Arrange(new Rect(0, 0, 1400, 1000));
         element.UpdateLayout();
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    private static double ContrastRatio(Color first, Color second)
+    {
+        static double Linear(byte channel)
+        {
+            var value = channel / 255.0;
+            return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        }
+        static double Luminance(Color color) => 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        var firstLuminance = Luminance(first);
+        var secondLuminance = Luminance(second);
+        return (Math.Max(firstLuminance, secondLuminance) + 0.05) / (Math.Min(firstLuminance, secondLuminance) + 0.05);
     }
 
     private static IEnumerable<T> VisualDescendants<T>(DependencyObject parent) where T : DependencyObject
