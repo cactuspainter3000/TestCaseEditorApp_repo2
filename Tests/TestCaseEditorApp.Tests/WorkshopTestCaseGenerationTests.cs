@@ -128,6 +128,25 @@ public class WorkshopTestCaseGenerationTests
     }
 
     [TestMethod]
+    public async Task Generation_SavesFlaggedDraftWithWarningVisibleInDetailsAndStatus()
+    {
+        var vm = CreateViewModel();
+        var generated = GeneratedCase();
+        generated.Notes = "Original model note\n\nGENERATION REVIEW WARNINGS (not approval):\n- Review case notes.";
+        _generation.Setup(service => service.GenerateTestCasesForSingleRequirementAsync(
+            _requirement, It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([generated]);
+
+        await vm.GenerateTestCasesCommand.ExecuteAsync(null);
+
+        var saved = _requirement.GeneratedTestCases.Single();
+        Assert.AreEqual("AI Draft", saved.Status);
+        StringAssert.Contains(saved.TestCaseText, generated.Notes);
+        StringAssert.Contains(vm.TestCaseGenerationStatus, "generation review warnings");
+        StringAssert.Contains(vm.TestCaseGenerationStatus, "Save Project");
+    }
+
+    [TestMethod]
     public async Task Generation_ReportsValidationFailureWithoutSuggestingAConnectionProblem()
     {
         var vm = CreateViewModel();

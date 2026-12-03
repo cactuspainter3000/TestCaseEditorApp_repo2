@@ -92,7 +92,7 @@ public partial class WorkshopReproViewModel
                 NotifyLifecycleStateUiChanged();
             }
             TestCaseGenerationStatus = $"Added {additions.Count} test case(s) to {requirement.Item}. " +
-                $"Skipped {generated.Count - additions.Count} duplicate ID(s). Review the cases, then Save Project. Nothing was published to Jama.";
+                $"Skipped {generated.Count - additions.Count} duplicate ID(s). Review each case and any generation review warnings in its details, then Save Project. Nothing was published to Jama.";
         }
         catch (Exception ex)
         {

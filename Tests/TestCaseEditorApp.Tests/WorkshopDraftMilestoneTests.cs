@@ -355,6 +355,24 @@ public class WorkshopDraftMilestoneTests
     }
 
     [TestMethod]
+    public async Task SelectedGeneration_CheckpointsFlaggedDraftAndPointsToReviewWarnings()
+    {
+        var vm = Create();
+        vm.DraftRequirements.Single().IsSelected = true;
+        var generated = Generated();
+        generated.Notes = "Original model note\n\nGENERATION REVIEW WARNINGS (not approval):\n- Review case notes.";
+        _generation.Setup(g => g.GenerateTestCasesForSingleRequirementAsync(_requirement,
+            It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>())).ReturnsAsync([generated]);
+
+        await vm.GenerateSelectedDraftsCommand.ExecuteAsync(null);
+
+        var saved = Load().Requirements.Single().GeneratedTestCases.Single();
+        Assert.AreEqual("AI Draft", saved.Status);
+        StringAssert.Contains(saved.TestCaseText, generated.Notes);
+        StringAssert.Contains(vm.DraftWorkflowStatus, "generation review warnings");
+    }
+
+    [TestMethod]
     public async Task SelectedGeneration_RejectedContentDisplaysServiceReasonWithoutAddingCases()
     {
         var vm = Create();

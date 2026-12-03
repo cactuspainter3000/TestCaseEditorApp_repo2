@@ -504,6 +504,7 @@ RESPOND WITH JSON ONLY:
                     testCase.Steps.Any(step => step == null || string.IsNullOrWhiteSpace(step.Action) || string.IsNullOrWhiteSpace(step.ExpectedResult)))
                     throw new InvalidDataException("Generated cases need IDs, titles, steps, and step/overall expected results. No cases were accepted.");
 
+                var warnings = new List<string>();
                 var fields = new (string Name, string? Value)[]
                     {
                         ("title", testCase.Title), ("description", testCase.Description),
@@ -520,7 +521,7 @@ RESPOND WITH JSON ONLY:
                 foreach (var (name, value) in fields)
                 {
                     if (value != null && ResponsePlaceholders.TryGetValue(value.Trim(), out var phrase))
-                        throw new InvalidDataException($"Case {testCase.Id}, {name}, matches a generic template phrase: \"{phrase}\". No cases were accepted. This check cannot establish whether the phrase was copied; review the reported field.");
+                        warnings.Add($"{name} matches a generic template phrase: \"{phrase}\". Review this field.");
                 }
 
                 var incomplete = HasIncompleteMarker(testCase.Notes) || StartsWithTbd(testCase.Notes) || StartsWithTbd(testCase.ExpectedResult) ||
@@ -529,7 +530,10 @@ RESPOND WITH JSON ONLY:
                         StartsWithTbd(step.ExpectedResult) || StartsWithTbd(step.TestData));
                 if (incomplete && (!HasQualifiedPrefix(testCase.Notes, "INCOMPLETE DRAFT:") ||
                     !HasQualifiedPrefix(testCase.ExpectedResult, "TBD:")))
-                    throw new InvalidDataException($"Case {testCase.Id} has unresolved essentials. Its notes must begin with INCOMPLETE DRAFT: and identify the dependency; its overall expected result must begin with TBD: and explain what remains unresolved. No cases were accepted.");
+                    warnings.Add("The case contains an incomplete or TBD marker, but its case notes or overall expected result do not consistently identify unresolved essentials. Review the dependency and expected result before use.");
+
+                if (warnings.Count > 0)
+                    testCase.Notes = $"{(string.IsNullOrEmpty(testCase.Notes) ? "" : testCase.Notes + "\n\n")}GENERATION REVIEW WARNINGS (not approval):\n- {string.Join("\n- ", warnings)}";
             }
         }
 

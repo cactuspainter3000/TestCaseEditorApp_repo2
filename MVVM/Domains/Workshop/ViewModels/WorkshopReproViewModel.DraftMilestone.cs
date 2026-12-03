@@ -195,7 +195,7 @@ public partial class WorkshopReproViewModel
                 row.Result = $"Saved {additions.Count} draft case(s).";
             }
             DraftWorkflowStatus = $"Generation finished: {completed - failed} processed successfully, {skipped} skipped, {failed} failed. " +
-                "Successful cases were saved locally. Review cases in Requirement Record > Test Case before publication.";
+                "Successful cases were saved locally. Review each case and any generation review warnings in Requirement Record > Test Case before publication.";
         }
         catch (OperationCanceledException)
         {

@@ -89,6 +89,7 @@ public class TestCaseGenerationFidelityTests
         var response = JsonSerializer.Serialize(new { testCases = new[] { candidate } });
 
         var parsed = Parse(response, requirement).Single();
+        Assert.AreEqual(candidate.Notes, parsed.Notes);
         requirement.GeneratedTestCases.Add(parsed.ToWorkspaceTestCase());
         var restored = JsonSerializer.Deserialize<Workspace>(
             JsonSerializer.Serialize(new Workspace { Requirements = [requirement] }))!.Requirements.Single();
@@ -102,35 +103,15 @@ public class TestCaseGenerationFidelityTests
     }
 
     [TestMethod]
-    [DataRow("template")]
-    [DataRow("missing-case-flag")]
-    [DataRow("unqualified-overall")]
     [DataRow("empty-template")]
     [DataRow("null-step")]
-    public void CopiedOrContradictoryContent_RejectsWholeResponseWithExplicitReason(string failure)
+    public void MalformedContent_RejectsWholeResponseWithExplicitReason(string failure)
     {
         var valid = CompleteCase();
         var invalid = CompleteCase();
         invalid.Id = "BAD";
-        var reason = failure switch
-        {
-            "template" => "generic template phrase",
-            "missing-case-flag" or "unqualified-overall" => "unresolved essentials",
-            _ => "need IDs, titles, steps"
-        };
         switch (failure)
         {
-            case "template":
-                invalid.Notes = "Source basis and dependencies; begin with INCOMPLETE DRAFT: when essentials are unresolved";
-                break;
-            case "missing-case-flag":
-                invalid.Steps[0].Notes = "Source basis: SOURCE-1; INCOMPLETE DRAFT: Applicable procedure is not supplied.";
-                invalid.ExpectedResult = "TBD: Obtain the applicable procedure before judging results.";
-                break;
-            case "unqualified-overall":
-                invalid.Notes = "INCOMPLETE DRAFT: Applicable procedure is not supplied.";
-                invalid.Steps[0].ExpectedResult = "TBD: Applicable acceptance criteria are needed.";
-                break;
             case "empty-template": invalid.Title = string.Empty; break;
             case "null-step": invalid.Steps.Add(null!); break;
         }
@@ -139,14 +120,14 @@ public class TestCaseGenerationFidelityTests
             Parse(JsonSerializer.Serialize(new { testCases = new[] { valid, invalid } }), new() { Item = "SOURCE-1" }));
 
         Assert.IsInstanceOfType(exception.InnerException, typeof(InvalidDataException));
-        StringAssert.Contains(exception.InnerException!.Message, reason);
+        StringAssert.Contains(exception.InnerException!.Message, "need IDs, titles, steps");
         StringAssert.Contains(exception.InnerException.Message, "No cases were accepted");
     }
 
     [TestMethod]
     [DataRow("case", "case notes", "Source basis and dependencies; begin with INCOMPLETE DRAFT: when essentials are unresolved")]
     [DataRow("step", "step 2 expected result", "Expected outcome")]
-    public void TemplateRejection_IdentifiesActualFieldAndKnownPhrase(string location, string expectedField, string phrase)
+    public void TemplateWarning_IdentifiesFieldAndPreservesModelOutputAfterWorkspaceReload(string location, string expectedField, string phrase)
     {
         var candidate = CompleteCase();
         if (location == "case")
@@ -154,14 +135,60 @@ public class TestCaseGenerationFidelityTests
         else
             candidate.Steps.Add(new() { StepNumber = 99, Action = "Inspect the record", ExpectedResult = phrase });
 
-        var exception = Assert.ThrowsException<TargetInvocationException>(() =>
-            Parse(JsonSerializer.Serialize(new { testCases = new[] { candidate } }), new() { Item = "SOURCE-1" }));
+        var parsed = Parse(JsonSerializer.Serialize(new { testCases = new[] { candidate } }), new() { Item = "SOURCE-1" }).Single();
+        var workspace = new Workspace { Requirements = [new Requirement { Item = "SOURCE-1" }] };
+        workspace.Requirements.Single().GeneratedTestCases.Add(parsed.ToWorkspaceTestCase());
+        var saved = JsonSerializer.Deserialize<Workspace>(JsonSerializer.Serialize(workspace))!
+            .Requirements.Single().GeneratedTestCases.Single();
 
-        Assert.IsInstanceOfType(exception.InnerException, typeof(InvalidDataException));
-        StringAssert.Contains(exception.InnerException!.Message, "Case TC1");
-        StringAssert.Contains(exception.InnerException.Message, expectedField);
-        StringAssert.Contains(exception.InnerException.Message, phrase);
-        StringAssert.Contains(exception.InnerException.Message, "No cases were accepted");
+        Assert.AreEqual("AI Draft", saved.Status);
+        StringAssert.Contains(saved.TestCaseText, "GENERATION REVIEW WARNINGS (not approval)");
+        StringAssert.Contains(saved.TestCaseText, expectedField);
+        StringAssert.Contains(saved.TestCaseText, phrase);
+        if (location == "step") Assert.AreEqual(phrase, saved.Steps[1].StepExpectedResult);
+        else StringAssert.Contains(saved.TestCaseText, $"Notes: {phrase}");
+    }
+
+    [TestMethod]
+    public void MixedResponse_RetainsValidAndFlaggedCasesWithoutChangingValidCase()
+    {
+        var valid = CompleteCase();
+        var flagged = CompleteCase();
+        flagged.Id = "TC2";
+        flagged.Notes = "Source basis and dependencies; begin with INCOMPLETE DRAFT: when essentials are unresolved";
+
+        var parsed = Parse(JsonSerializer.Serialize(new { testCases = new[] { valid, flagged } }), new() { Item = "SOURCE-1" });
+
+        Assert.AreEqual(2, parsed.Count);
+        Assert.AreEqual(valid.Notes, parsed[0].Notes);
+        StringAssert.Contains(parsed[1].Notes, flagged.Notes);
+        StringAssert.Contains(parsed[1].Notes, "GENERATION REVIEW WARNINGS (not approval)");
+    }
+
+    [TestMethod]
+    [DataRow("missing-case-flag")]
+    [DataRow("unqualified-overall")]
+    public void InconsistentIncompleteDraft_IsRetainedWithWarningInsteadOfBeingRejected(string change)
+    {
+        var candidate = CompleteCase();
+        if (change == "missing-case-flag")
+        {
+            candidate.Steps[0].Notes = "INCOMPLETE DRAFT: Applicable procedure is not supplied.";
+            candidate.ExpectedResult = "TBD: Obtain the applicable procedure before judging results.";
+        }
+        else
+        {
+            candidate.Notes = "INCOMPLETE DRAFT: Applicable procedure is not supplied.";
+            candidate.Steps[0].ExpectedResult = "TBD: Applicable acceptance criteria are needed.";
+        }
+
+        var parsed = Parse(JsonSerializer.Serialize(new { testCases = new[] { candidate } }), new() { Item = "SOURCE-1" }).Single();
+
+        Assert.AreEqual(candidate.ExpectedResult, parsed.ExpectedResult);
+        Assert.AreEqual(candidate.Steps[0].Notes, parsed.Steps[0].Notes);
+        StringAssert.Contains(parsed.Notes, candidate.Notes);
+        StringAssert.Contains(parsed.Notes, "GENERATION REVIEW WARNINGS (not approval)");
+        StringAssert.Contains(parsed.Notes, "do not consistently identify unresolved essentials");
     }
 
     [TestMethod]
@@ -174,6 +201,7 @@ public class TestCaseGenerationFidelityTests
         Assert.AreEqual(1, parsed.Count);
         Assert.AreEqual(candidate.ExpectedResult, parsed[0].ExpectedResult);
         Assert.AreEqual(candidate.Steps[0].Notes, parsed[0].Steps[0].Notes);
+        Assert.AreEqual(candidate.Notes, parsed[0].Notes);
     }
 
     private static LLMTestCase CompleteCase() => new()
