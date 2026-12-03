@@ -37,6 +37,7 @@ public class WorkshopTestPlanningTests
         _mediator.SetupGet(mediator => mediator.Requirements).Returns(_requirements);
         _context.SetupGet(context => context.CurrentWorkspace).Returns(_workspace);
         _context.SetupGet(context => context.CurrentWorkspaceInfo).Returns(new WorkspaceInfo { Path = _path });
+        _jama.SetupGet(service => service.IsConfigured).Returns(false);
         _persistence.Setup(service => service.Save(_path, It.IsAny<Workspace>()))
             .Callback<string, Workspace>((path, workspace) => File.WriteAllText(path, JsonSerializer.Serialize(workspace)));
         _planning.Setup(service => service.GenerateAsync("approved", It.IsAny<IReadOnlyList<TestPlanSourceCase>>(),
@@ -227,6 +228,7 @@ public class WorkshopTestPlanningTests
     {
         var vm = Create();
         vm.LoadDraftRequirementsCommand.Execute(null);
+        _jama.VerifyGet(service => service.IsConfigured, Times.Once);
         vm.SelectAllDraftRequirementsCommand.Execute(null);
         vm.LoadPlanningScopeCommand.Execute(null);
         vm.IsPlanningScopeConfirmed = true;

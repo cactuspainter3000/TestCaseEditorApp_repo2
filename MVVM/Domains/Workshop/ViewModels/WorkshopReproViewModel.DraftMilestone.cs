@@ -18,9 +18,60 @@ public partial class DraftRequirementSelection : ObservableObject
     [ObservableProperty] private string result = string.Empty;
 }
 
+public sealed class DraftRequirementTreeNode : ObservableObject
+{
+    private readonly DraftRequirementSelection? _row;
+    private DraftRequirementTreeNode? _parent;
+
+    public DraftRequirementTreeNode(string label, DraftRequirementSelection? row = null)
+    {
+        Label = label;
+        _row = row;
+        if (row != null)
+            row.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DraftRequirementSelection.IsSelected)) NotifySelectionChanged();
+                if (e.PropertyName == nameof(DraftRequirementSelection.Result)) OnPropertyChanged(nameof(Result));
+            };
+    }
+
+    public string Label { get; }
+    public string Result => _row?.Result ?? string.Empty;
+    public ObservableCollection<DraftRequirementTreeNode> Children { get; } = new();
+    public bool? IsSelected
+    {
+        get
+        {
+            if (_row != null) return _row.IsSelected;
+            if (Children.All(child => child.IsSelected == true)) return true;
+            if (Children.All(child => child.IsSelected == false)) return false;
+            return null;
+        }
+        set
+        {
+            if (!value.HasValue) return;
+            if (_row != null) _row.IsSelected = value.Value;
+            else foreach (var child in Children) child.IsSelected = value.Value;
+        }
+    }
+
+    public void Add(DraftRequirementTreeNode child)
+    {
+        child._parent = this;
+        Children.Add(child);
+    }
+
+    private void NotifySelectionChanged()
+    {
+        OnPropertyChanged(nameof(IsSelected));
+        _parent?.NotifySelectionChanged();
+    }
+}
+
 public partial class WorkshopReproViewModel
 {
     public ObservableCollection<DraftRequirementSelection> DraftRequirements { get; } = new();
+    public ObservableCollection<DraftRequirementTreeNode> DraftRequirementTree { get; } = new();
     public ObservableCollection<JamaDraftOption> DraftItemTypes { get; } = new();
     public ObservableCollection<JamaDraftOption> DraftContainers { get; } = new();
     public ObservableCollection<JamaDraftOption> DraftRelationshipTypes { get; } = new();
@@ -81,10 +132,11 @@ public partial class WorkshopReproViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanRunDraftWorkflow))]
-    private void LoadDraftRequirements()
+    private async Task LoadDraftRequirementsAsync()
     {
         InvalidateDraftPreview();
         DraftRequirements.Clear();
+        DraftRequirementTree.Clear();
         _draftSelectionIdentity = GetDraftWorkspaceIdentity(_workspaceContext.CurrentWorkspace);
         foreach (var requirement in _mediator.Requirements)
         {
@@ -103,7 +155,92 @@ public partial class WorkshopReproViewModel
             DraftRequirements.Add(row);
         }
         OnPropertyChanged(nameof(DraftSelectionSummary));
-        DraftWorkflowStatus = $"Loaded {DraftRequirements.Count} requirements. Check only the requirements needed for this milestone.";
+        var workspace = _workspaceContext.CurrentWorkspace;
+        var identity = _draftSelectionIdentity;
+        IReadOnlyList<JamaRequirementTreeItem> items = [];
+        string? hierarchyIssue = null;
+        if (workspace != null && GetPublishProjectId(workspace) is { } projectId && _jamaConnectService.IsConfigured)
+        {
+            IsDraftWorkflowBusy = true;
+            DraftWorkflowStatus = "Loading requirements and Jama project hierarchy...";
+            try { items = await _jamaConnectService.GetRequirementTreeItemsAsync(projectId); }
+            catch (Exception ex)
+            {
+                hierarchyIssue = $"Could not load Jama hierarchy: {ex.Message}";
+                TestCaseEditorApp.Services.Logging.Log.Error(ex, "Failed to load Jama requirement hierarchy");
+            }
+            finally { IsDraftWorkflowBusy = false; }
+        }
+        else hierarchyIssue = "Jama hierarchy unavailable for this project.";
+
+        if (identity != GetDraftWorkspaceIdentity(_workspaceContext.CurrentWorkspace))
+        {
+            DraftRequirements.Clear();
+            OnPropertyChanged(nameof(DraftSelectionSummary));
+            DraftWorkflowStatus = "Project changed while loading the hierarchy. Load requirements again.";
+            return;
+        }
+        var unlocated = BuildDraftRequirementTree(items);
+        DraftWorkflowStatus = $"Loaded {DraftRequirements.Count} requirements. Check folders or individual requirements. " +
+            (hierarchyIssue != null ? $"{hierarchyIssue} Requirements are listed under Unlocated requirements." :
+                unlocated > 0 ? $"{unlocated} requirement(s) could not be located in the Jama hierarchy." : "");
+    }
+
+    private int BuildDraftRequirementTree(IReadOnlyList<JamaRequirementTreeItem> items)
+    {
+        var byId = items.ToDictionary(item => item.Id);
+        var containers = new Dictionary<int, DraftRequirementTreeNode>();
+        DraftRequirementTreeNode? unlocated = null;
+        var unlocatedCount = 0;
+        foreach (var row in DraftRequirements)
+        {
+            var leaf = new DraftRequirementTreeNode($"{row.Requirement.Item} - {row.Requirement.Name}", row);
+            var ancestors = new List<JamaRequirementTreeItem>();
+            var seen = new HashSet<int>();
+            var found = int.TryParse(row.Requirement.ApiId, out var id) && byId.ContainsKey(id);
+            if (found)
+            {
+                var current = byId[id];
+                seen.Add(id);
+                while (current.ParentId is { } parentId)
+                {
+                    if (!seen.Add(parentId) || !byId.TryGetValue(parentId, out var parent))
+                    {
+                        found = false;
+                        break;
+                    }
+                    ancestors.Add(parent);
+                    current = parent;
+                }
+            }
+            if (!found)
+            {
+                if (unlocated == null)
+                {
+                    unlocated = new DraftRequirementTreeNode("Unlocated requirements");
+                    DraftRequirementTree.Add(unlocated);
+                }
+                unlocated.Add(leaf);
+                unlocatedCount++;
+                continue;
+            }
+            ancestors.Reverse();
+            DraftRequirementTreeNode? parentNode = null;
+            foreach (var ancestor in ancestors)
+            {
+                if (!containers.TryGetValue(ancestor.Id, out var node))
+                {
+                    node = new DraftRequirementTreeNode(ancestor.Name);
+                    containers.Add(ancestor.Id, node);
+                    if (parentNode == null) DraftRequirementTree.Add(node);
+                    else parentNode.Add(node);
+                }
+                parentNode = node;
+            }
+            if (parentNode == null) DraftRequirementTree.Add(leaf);
+            else parentNode.Add(leaf);
+        }
+        return unlocatedCount;
     }
 
     [RelayCommand(CanExecute = nameof(CanRunDraftWorkflow))]

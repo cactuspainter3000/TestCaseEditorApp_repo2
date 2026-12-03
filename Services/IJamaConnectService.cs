@@ -84,6 +84,7 @@ namespace TestCaseEditorApp.Services
         Task<(bool Success, int? TestCaseItemType)> GetTestCaseItemTypeAsync(int projectId, CancellationToken cancellationToken = default);
 
         Task<JamaDraftOptions> GetDraftPublicationOptionsAsync(int projectId, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<JamaRequirementTreeItem>> GetRequirementTreeItemsAsync(int projectId, CancellationToken cancellationToken = default);
         Task<JamaContainerCreationOptions> GetDraftContainerCreationOptionsAsync(int projectId, CancellationToken cancellationToken = default);
         Task<int> CreateDraftContainerAsync(JamaCreateContainerRequest request, CancellationToken cancellationToken = default);
         Task<JamaProjectSchemaIndex> GetProjectSchemaIndexAsync(int projectId, CancellationToken cancellationToken = default);

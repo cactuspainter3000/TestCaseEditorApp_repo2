@@ -6,6 +6,8 @@ using System.Text.Json;
 
 namespace TestCaseEditorApp.Services;
 
+public sealed record JamaRequirementTreeItem(int Id, int? ParentId, string Name);
+
 public partial class JamaConnectService
 {
     public JamaConnectService(string baseUrl, string apiToken, HttpClient httpClient) : this(baseUrl, apiToken)
@@ -37,6 +39,22 @@ public partial class JamaConnectService
                 item.GetProperty("childItemType").GetInt32())).ToList();
         return new JamaDraftOptions(caseTypes, containers, relationships.Select(type =>
             new JamaDraftOption(type.GetProperty("id").GetInt32(), GetStringProperty(type, "name") ?? "Unnamed relationship")).ToList());
+    }
+
+    public async Task<IReadOnlyList<JamaRequirementTreeItem>> GetRequirementTreeItemsAsync(
+        int projectId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(projectId);
+        await EnsureDraftAuthenticationAsync();
+        var items = await ReadDraftPagesAsync($"items?project={projectId}", cancellationToken);
+        return items.Select(item =>
+        {
+            var id = item.GetProperty("id").GetInt32();
+            var name = item.TryGetProperty("fields", out var fields) && fields.ValueKind == JsonValueKind.Object
+                ? GetStringProperty(fields, "name") : null;
+            return new JamaRequirementTreeItem(id, GetSchemaParentId(item),
+                string.IsNullOrWhiteSpace(name) ? $"Item {id}" : name);
+        }).ToList();
     }
 
     private async Task<List<JsonElement>> ReadDraftProjectTypesAsync(int projectId, CancellationToken ct,

@@ -1847,22 +1847,18 @@
                     <TextBlock Text="{Binding DraftSelectionSummary}" VerticalAlignment="Center"
                                Foreground="{StaticResource Brush.Text.Primary}"/>
                 </WrapPanel>
-                <ListBox Grid.Row="2" ItemsSource="{Binding DraftRequirements}" IsEnabled="{Binding CanEditDraftSelection}"
-                         Background="{StaticResource Brush.Background.Menu}" Foreground="{StaticResource Brush.Text.Primary}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
+                <TreeView Grid.Row="2" ItemsSource="{Binding DraftRequirementTree}" IsEnabled="{Binding CanEditDraftSelection}"
+                          Background="{StaticResource Brush.Background.Menu}" Foreground="{StaticResource Brush.Text.Primary}">
+                    <TreeView.ItemTemplate>
+                        <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                             <StackPanel Margin="4">
-                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Foreground="{StaticResource Brush.Text.Primary}">
-                                    <TextBlock>
-                                        <Run Text="{Binding Requirement.Item, Mode=OneWay}"/><Run Text=" - "/>
-                                        <Run Text="{Binding Requirement.Name, Mode=OneWay}"/>
-                                    </TextBlock>
-                                </CheckBox>
+                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Content="{Binding Label}"
+                                          Foreground="{StaticResource Brush.Text.Primary}"/>
                                 <TextBlock Text="{Binding Result}" Margin="20,2,0,0" Foreground="{StaticResource Brush.Text.Secondary}"/>
                             </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                        </HierarchicalDataTemplate>
+                    </TreeView.ItemTemplate>
+                </TreeView>
                 <StackPanel Grid.Row="3" Margin="0,8" IsEnabled="{Binding CanEditDraftSelection}">
                     <TextBlock Text="Choose a Test Case type and an existing destination using its project-tree path."
                                Foreground="{StaticResource Brush.Text.Secondary}"/>

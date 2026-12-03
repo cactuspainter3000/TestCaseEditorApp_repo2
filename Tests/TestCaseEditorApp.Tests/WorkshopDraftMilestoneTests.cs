@@ -2,6 +2,13 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
 using System.Xml.Linq;
 using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -702,6 +709,164 @@ public class WorkshopDraftMilestoneTests
     }
 
     [TestMethod]
+    public void RequirementTree_WpfCheckboxSelectsOnlyFolderDescendants()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                _mediator.Object.Requirements.Add(new Requirement { Item = "COMMON", ApiId = "124" });
+                _mediator.Object.Requirements.Add(new Requirement { Item = "SECOND", ApiId = "125" });
+                var vm = Create();
+                _jama.SetupGet(j => j.IsConfigured).Returns(true);
+                _jama.Setup(j => j.GetRequirementTreeItemsAsync(42, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync([new(1, null, "Functional Test"), new(2, null, "Common"),
+                        new(123, 1, "First"), new(124, 2, "Other"), new(125, 1, "Second")]);
+                vm.LoadDraftRequirementsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+
+                var root = new DirectoryInfo(AppContext.BaseDirectory);
+                while (root != null && !File.Exists(Path.Combine(root.FullName, "TestCaseEditorApp.csproj"))) root = root.Parent;
+                Assert.IsNotNull(root);
+                var view = XDocument.Load(Path.Combine(root.FullName, "MVVM", "Domains", "Workshop", "Views", "WorkshopDesignerReproView.xaml"));
+                XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+                XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+                var tab = view.Descendants(p + "TabItem").Single(item => (string?)item.Attribute("Header") == "Draft Test Case Delivery");
+                var treeXml = tab.Descendants(p + "TreeView").Single();
+                var xml = new XElement(p + "UserControl", new XAttribute(XNamespace.Xmlns + "x", x),
+                    new XElement(p + "UserControl.Resources", new XElement(p + "ResourceDictionary",
+                        new XAttribute("Source", "/TestCaseEditorApp;component/Resources/DesignSystem.xaml"))),
+                    new XElement(treeXml));
+                var control = (UserControl)XamlReader.Parse(xml.ToString());
+                control.DataContext = vm;
+                control.Measure(new Size(900, 600));
+                control.Arrange(new Rect(0, 0, 900, 600));
+                control.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var tree = (TreeView)control.Content;
+                var item = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromIndex(0);
+                var checkbox = Descendants<CheckBox>(item).Single(box => Equals(box.Content, "Functional Test"));
+                checkbox.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                Assert.IsTrue(vm.DraftRequirements.Single(row => row.Requirement.Item == "DEMO-REQ-1").IsSelected);
+                Assert.IsTrue(vm.DraftRequirements.Single(row => row.Requirement.Item == "SECOND").IsSelected);
+                Assert.IsFalse(vm.DraftRequirements.Single(row => row.Requirement.Item == "COMMON").IsSelected);
+                vm.DraftRequirements.Single(row => row.Requirement.Item == "SECOND").IsSelected = false;
+                Assert.IsNull(checkbox.IsChecked);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "Tree UI check did not complete.");
+        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match) yield return match;
+            foreach (var descendant in Descendants<T>(child)) yield return descendant;
+        }
+    }
+
+    [TestMethod]
+    public async Task RequirementTree_ContainerSelectionTracksDescendantsAndExcludesOtherBranches()
+    {
+        _mediator.Object.Requirements.Add(new Requirement { Item = "SECOND", ApiId = "124" });
+        _mediator.Object.Requirements.Add(new Requirement { Item = "COMMON", ApiId = "125" });
+        _mediator.Object.Requirements.Add(new Requirement { Item = "LOCAL" });
+        var vm = Create();
+        _jama.SetupGet(j => j.IsConfigured).Returns(true);
+        _jama.Setup(j => j.GetRequirementTreeItemsAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new(1, null, "Software"), new(2, 1, "Functional Test"), new(3, 2, "Nested"),
+                new(4, 1, "Common"), new(123, 2, "First"), new(124, 3, "Second"),
+                new(125, 4, "Common requirement")
+            ]);
+
+        await vm.LoadDraftRequirementsCommand.ExecuteAsync(null);
+
+        var software = vm.DraftRequirementTree.Single(node => node.Label == "Software");
+        var functional = software.Children.Single(node => node.Label == "Functional Test");
+        var common = software.Children.Single(node => node.Label == "Common");
+        functional.IsSelected = true;
+        Assert.IsTrue(vm.DraftRequirements.Single(row => row.Requirement.Item == "DEMO-REQ-1").IsSelected);
+        Assert.IsTrue(vm.DraftRequirements.Single(row => row.Requirement.Item == "SECOND").IsSelected);
+        Assert.IsFalse(vm.DraftRequirements.Single(row => row.Requirement.Item == "COMMON").IsSelected);
+        Assert.IsFalse(vm.DraftRequirements.Single(row => row.Requirement.Item == "LOCAL").IsSelected);
+        Assert.IsNull(software.IsSelected);
+        Assert.AreEqual(false, common.IsSelected);
+        Assert.AreEqual("Checked requirements: 2 / 4", vm.DraftSelectionSummary);
+        StringAssert.Contains(vm.DraftWorkflowStatus, "1 requirement(s) could not be located");
+
+        functional.Children.Single(node => node.Label.StartsWith("DEMO-REQ-1")).IsSelected = false;
+        Assert.IsNull(functional.IsSelected);
+        _generation.Setup(g => g.GenerateTestCasesForSingleRequirementAsync(It.IsAny<Requirement>(),
+            It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Requirement requirement, Action<string, int, int>? _, CancellationToken _) =>
+            {
+                var test = Generated();
+                test.CoveredRequirementIds = [requirement.Item];
+                return [test];
+            });
+        await vm.GenerateSelectedDraftsCommand.ExecuteAsync(null);
+        _generation.Verify(g => g.GenerateTestCasesForSingleRequirementAsync(
+            It.Is<Requirement>(r => r.Item == "SECOND"), It.IsAny<Action<string, int, int>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _generation.Verify(g => g.GenerateTestCasesForSingleRequirementAsync(
+            It.Is<Requirement>(r => r.Item != "SECOND"), It.IsAny<Action<string, int, int>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        StringAssert.Contains(functional.Children.Single(node => node.Label == "Nested").Children.Single().Result,
+            "Saved 1 draft case");
+        vm.ClearDraftRequirementSelectionCommand.Execute(null);
+        Assert.AreEqual(false, software.IsSelected);
+        Assert.AreEqual("Unlocated requirements", vm.DraftRequirementTree.Last().Label);
+    }
+
+    [TestMethod]
+    public async Task RequirementTree_ProjectChangedDuringReadDiscardsOldSelection()
+    {
+        var vm = Create();
+        _jama.SetupGet(j => j.IsConfigured).Returns(true);
+        var pending = new TaskCompletionSource<IReadOnlyList<JamaRequirementTreeItem>>();
+        _jama.Setup(j => j.GetRequirementTreeItemsAsync(42, It.IsAny<CancellationToken>()))
+            .Returns(pending.Task);
+
+        var loading = vm.LoadDraftRequirementsCommand.ExecuteAsync(null);
+        _context.SetupGet(c => c.CurrentWorkspace).Returns(new Workspace { JamaProjectId = 99 });
+        pending.SetResult([new(123, null, "Old project requirement")]);
+        await loading;
+
+        Assert.AreEqual(0, vm.DraftRequirements.Count);
+        Assert.AreEqual(0, vm.DraftRequirementTree.Count);
+        StringAssert.Contains(vm.DraftWorkflowStatus, "Project changed");
+    }
+
+    [TestMethod]
+    public async Task RequirementTree_IncompleteHierarchyAndReadFailureKeepRowsIndividuallySelectable()
+    {
+        var vm = Create();
+        _jama.SetupGet(j => j.IsConfigured).Returns(true);
+        _jama.Setup(j => j.GetRequirementTreeItemsAsync(42, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new(123, 999, "Missing parent")]);
+        await vm.LoadDraftRequirementsCommand.ExecuteAsync(null);
+        var unlocated = vm.DraftRequirementTree.Single();
+        Assert.AreEqual("Unlocated requirements", unlocated.Label);
+        unlocated.Children.Single().IsSelected = true;
+        Assert.IsTrue(vm.DraftRequirements.Single().IsSelected);
+
+        _jama.Setup(j => j.GetRequirementTreeItemsAsync(42, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("No access"));
+        await vm.LoadDraftRequirementsCommand.ExecuteAsync(null);
+        StringAssert.Contains(vm.DraftWorkflowStatus, "Could not load Jama hierarchy: No access");
+        Assert.AreEqual("Unlocated requirements", vm.DraftRequirementTree.Single().Label);
+        Assert.IsFalse(vm.DraftRequirements.Single().IsSelected);
+    }
+
+    [TestMethod]
     public async Task BulkSelection_UpdatesAllRowsAndSummaryAndInvalidatesPreview()
     {
         _mediator.Object.Requirements.Add(new Requirement { Item = "SECOND", ApiId = "124" });
@@ -776,6 +941,7 @@ public class WorkshopDraftMilestoneTests
             _fileDialog.Object, Mock.Of<IJamaDocumentParserService>(), _context.Object, _jama.Object,
             _generation.Object, _persistence.Object, Mock.Of<ITestPlanDraftService>());
         vm.LoadDraftRequirementsCommand.Execute(null);
+        _jama.VerifyGet(j => j.IsConfigured, Times.Once);
         return vm;
     }
 

@@ -9,6 +9,31 @@ namespace TestCaseEditorApp.Tests;
 [TestClass]
 public class JamaDraftPublicationTests
 {
+    [TestMethod]
+    public async Task RequirementTree_ReadsProjectNamesAndParentLinksWithoutWriting()
+    {
+        var handler = new DraftHandler(request =>
+        {
+            StringAssert.Contains(request.RequestUri!.Query, "project=42");
+            return Json(new
+            {
+                data = new object[]
+                {
+                    new { id = 1, fields = new { name = "Software" } },
+                    new { id = 2, fields = new { name = "Functional Test" }, location = new { parent = new { item = 1 } } },
+                    new { id = 123, fields = new { name = "Requirement" }, location = new { parent = new { item = 2 } } }
+                }
+            });
+        });
+
+        var items = await Service(handler).GetRequirementTreeItemsAsync(42);
+
+        Assert.AreEqual(3, items.Count);
+        Assert.AreEqual(new JamaRequirementTreeItem(2, 1, "Functional Test"), items[1]);
+        Assert.AreEqual(2, items[2].ParentId);
+        Assert.IsTrue(handler.Calls.All(call => call.Method == HttpMethod.Get));
+    }
+
     [DataTestMethod]
     [DataRow(true, false)]
     [DataRow(false, true)]
