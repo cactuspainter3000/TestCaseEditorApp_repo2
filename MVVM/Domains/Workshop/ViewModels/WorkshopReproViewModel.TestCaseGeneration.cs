@@ -75,7 +75,9 @@ public partial class WorkshopReproViewModel
 
             if (generated.Count == 0)
             {
-                TestCaseGenerationStatus = $"No test cases were added. {lastProgress} Check the AnythingLLM connection and generation logs before retrying.";
+                TestCaseGenerationStatus = string.IsNullOrWhiteSpace(lastProgress)
+                    ? "No test cases were added. Check generation logs for details."
+                    : $"No test cases were added. {lastProgress}";
                 return;
             }
 

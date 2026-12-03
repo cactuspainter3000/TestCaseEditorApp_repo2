@@ -114,7 +114,7 @@ public class TestCaseGenerationFidelityTests
         invalid.Id = "BAD";
         var reason = failure switch
         {
-            "template" => "copied response-template",
+            "template" => "generic template phrase",
             "missing-case-flag" or "unqualified-overall" => "unresolved essentials",
             _ => "need IDs, titles, steps"
         };
@@ -140,6 +140,27 @@ public class TestCaseGenerationFidelityTests
 
         Assert.IsInstanceOfType(exception.InnerException, typeof(InvalidDataException));
         StringAssert.Contains(exception.InnerException!.Message, reason);
+        StringAssert.Contains(exception.InnerException.Message, "No cases were accepted");
+    }
+
+    [TestMethod]
+    [DataRow("case", "case notes", "Source basis and dependencies; begin with INCOMPLETE DRAFT: when essentials are unresolved")]
+    [DataRow("step", "step 2 expected result", "Expected outcome")]
+    public void TemplateRejection_IdentifiesActualFieldAndKnownPhrase(string location, string expectedField, string phrase)
+    {
+        var candidate = CompleteCase();
+        if (location == "case")
+            candidate.Notes = phrase;
+        else
+            candidate.Steps.Add(new() { StepNumber = 99, Action = "Inspect the record", ExpectedResult = phrase });
+
+        var exception = Assert.ThrowsException<TargetInvocationException>(() =>
+            Parse(JsonSerializer.Serialize(new { testCases = new[] { candidate } }), new() { Item = "SOURCE-1" }));
+
+        Assert.IsInstanceOfType(exception.InnerException, typeof(InvalidDataException));
+        StringAssert.Contains(exception.InnerException!.Message, "Case TC1");
+        StringAssert.Contains(exception.InnerException.Message, expectedField);
+        StringAssert.Contains(exception.InnerException.Message, phrase);
         StringAssert.Contains(exception.InnerException.Message, "No cases were accepted");
     }
 

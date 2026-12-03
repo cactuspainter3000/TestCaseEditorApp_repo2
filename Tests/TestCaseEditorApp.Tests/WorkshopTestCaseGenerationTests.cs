@@ -128,6 +128,24 @@ public class WorkshopTestCaseGenerationTests
     }
 
     [TestMethod]
+    public async Task Generation_ReportsValidationFailureWithoutSuggestingAConnectionProblem()
+    {
+        var vm = CreateViewModel();
+        const string detail = "Case TC-001, step 2 expected result, matches a generic template phrase: \"Expected outcome\". No cases were accepted.";
+        _generation.Setup(service => service.GenerateTestCasesForSingleRequirementAsync(
+            _requirement, It.IsAny<Action<string, int, int>>(), It.IsAny<CancellationToken>()))
+            .Callback<Requirement, Action<string, int, int>, CancellationToken>((_, progress, _) =>
+                progress($"Failed to generate test cases: {detail}", 1, 1))
+            .ReturnsAsync([]);
+
+        await vm.GenerateTestCasesCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(0, _requirement.GeneratedTestCases.Count);
+        StringAssert.Contains(vm.TestCaseGenerationStatus, detail);
+        Assert.IsFalse(vm.TestCaseGenerationStatus.Contains("connection", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
     public async Task Generation_SupportingContextChangesDuringRequest_DoesNotAttachStaleDrafts()
     {
         var vm = CreateViewModel();

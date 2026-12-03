@@ -504,11 +504,24 @@ RESPOND WITH JSON ONLY:
                     testCase.Steps.Any(step => step == null || string.IsNullOrWhiteSpace(step.Action) || string.IsNullOrWhiteSpace(step.ExpectedResult)))
                     throw new InvalidDataException("Generated cases need IDs, titles, steps, and step/overall expected results. No cases were accepted.");
 
-                var values = new[] { testCase.Title, testCase.Description, testCase.Preconditions,
-                        testCase.ExpectedResult, testCase.Postconditions, testCase.Notes }
-                    .Concat(testCase.Steps.SelectMany(step => new[] { step.Action, step.ExpectedResult, step.TestData, step.Notes }));
-                if (values.Any(value => value != null && ResponsePlaceholders.Contains(value.Trim())))
-                    throw new InvalidDataException($"Case {testCase.Id} contains copied response-template guidance instead of source-specific content. No cases were accepted.");
+                var fields = new (string Name, string? Value)[]
+                    {
+                        ("title", testCase.Title), ("description", testCase.Description),
+                        ("preconditions", testCase.Preconditions), ("overall expected result", testCase.ExpectedResult),
+                        ("postconditions", testCase.Postconditions), ("case notes", testCase.Notes)
+                    }
+                    .Concat(testCase.Steps.SelectMany((step, index) => new (string Name, string? Value)[]
+                    {
+                        ($"step {index + 1} action", step.Action),
+                        ($"step {index + 1} expected result", step.ExpectedResult),
+                        ($"step {index + 1} test data", step.TestData),
+                        ($"step {index + 1} notes", step.Notes)
+                    }));
+                foreach (var (name, value) in fields)
+                {
+                    if (value != null && ResponsePlaceholders.TryGetValue(value.Trim(), out var phrase))
+                        throw new InvalidDataException($"Case {testCase.Id}, {name}, matches a generic template phrase: \"{phrase}\". No cases were accepted. This check cannot establish whether the phrase was copied; review the reported field.");
+                }
 
                 var incomplete = HasIncompleteMarker(testCase.Notes) || StartsWithTbd(testCase.Notes) || StartsWithTbd(testCase.ExpectedResult) ||
                     StartsWithTbd(testCase.Preconditions) ||
