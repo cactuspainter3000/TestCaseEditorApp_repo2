@@ -10,6 +10,96 @@ namespace TestCaseEditorApp.Tests;
 public class JamaDraftPublicationTests
 {
     [TestMethod]
+    [DataRow("/items")]
+    [DataRow("/itemtypes/42")]
+    [DataRow("/relationshiptypes")]
+    public async Task Discovery_RefreshesExpiredOAuthOnceAndRetriesOnlyFailedRead(string expiredPath)
+    {
+        var tokens = 0;
+        var failedReads = 0;
+        var handler = new DraftHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/oauth/token"))
+                return Json(new { access_token = ++tokens == 1 ? "old-test-token" : "new-test-token" });
+            if (path.EndsWith(expiredPath) && request.Headers.Authorization?.Parameter == "old-test-token")
+            {
+                failedReads++;
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            }
+            if (path.EndsWith("/projects/42/itemtypes"))
+                return Json(new { data = new[] { new { id = 42, display = "Test Case" } } });
+            if (path.EndsWith("/itemtypes/42"))
+                return Json(new { data = new { id = 42, display = "Test Case", category = "TEST_CASE" } });
+            if (path.EndsWith("/items"))
+                return Json(new { data = new[] { new { id = 501, childItemType = 42, fields = new { name = "Cases" } } } });
+            return Json(new { data = new[] { new { id = 7, name = "traces" } } });
+        });
+        var service = new JamaConnectService("https://jama.invalid", "test-client", "test-secret", new HttpClient(handler));
+
+        var result = await service.GetDraftPublicationOptionsAsync(42);
+
+        Assert.AreEqual(2, tokens);
+        Assert.AreEqual(1, failedReads);
+        Assert.AreEqual(42, result.ItemTypes.Single().Id);
+        Assert.AreEqual(501, result.Containers.Single().Id);
+        Assert.AreEqual(2, handler.Calls.Count(call => call.Method == HttpMethod.Post));
+    }
+
+    [TestMethod]
+    public async Task Discovery_RepeatedUnauthorizedReportsRouteWithoutRetryingAgain()
+    {
+        var tokens = 0;
+        var handler = new DraftHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/oauth/token")
+                ? Json(new { access_token = $"test-token-{++tokens}" })
+                : new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        var service = new JamaConnectService("https://jama.invalid", "test-client", "test-secret", new HttpClient(handler));
+
+        var error = await Assert.ThrowsExceptionAsync<HttpRequestException>(() => service.GetDraftPublicationOptionsAsync(42));
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, error.StatusCode);
+        StringAssert.Contains(error.Message, "items?project=42");
+        Assert.AreEqual(2, tokens);
+        Assert.AreEqual(2, handler.Calls.Count(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task Discovery_FailedOAuthRefreshStopsAndReportsError()
+    {
+        var tokens = 0;
+        var handler = new DraftHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/oauth/token"))
+                return ++tokens == 1
+                    ? Json(new { access_token = "old-test-token" })
+                    : new HttpResponseMessage(HttpStatusCode.Forbidden);
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        });
+        var service = new JamaConnectService("https://jama.invalid", "test-client", "test-secret", new HttpClient(handler));
+
+        var error = await Assert.ThrowsExceptionAsync<HttpRequestException>(() => service.GetDraftPublicationOptionsAsync(42));
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, error.StatusCode);
+        StringAssert.Contains(error.Message, "authorization refresh failed");
+        Assert.AreEqual(2, tokens);
+        Assert.AreEqual(1, handler.Calls.Count(call => call.Method == HttpMethod.Get));
+    }
+
+    [TestMethod]
+    public async Task Discovery_NonOAuthUnauthorizedDoesNotAttemptRefresh()
+    {
+        var handler = new DraftHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        var error = await Assert.ThrowsExceptionAsync<HttpRequestException>(() => Service(handler).GetDraftPublicationOptionsAsync(42));
+
+        Assert.AreEqual(HttpStatusCode.Unauthorized, error.StatusCode);
+        StringAssert.Contains(error.Message, "items?project=42");
+        Assert.AreEqual(1, handler.Calls.Count);
+        Assert.AreEqual(HttpMethod.Get, handler.Calls.Single().Method);
+    }
+
+    [TestMethod]
     public async Task RequirementTree_ReadsProjectNamesAndParentLinksWithoutWriting()
     {
         var handler = new DraftHandler(request =>

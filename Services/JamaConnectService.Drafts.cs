@@ -10,12 +10,21 @@ public sealed record JamaRequirementTreeItem(int Id, int? ParentId, string Name)
 
 public partial class JamaConnectService
 {
+    private readonly SemaphoreSlim _draftTokenRefreshLock = new(1, 1);
+
     public JamaConnectService(string baseUrl, string apiToken, HttpClient httpClient) : this(baseUrl, apiToken)
     {
         _httpClient.Dispose();
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _accessToken = apiToken;
         _httpClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiToken);
+    }
+
+    public JamaConnectService(string baseUrl, string clientId, string clientSecret, HttpClient httpClient)
+        : this(baseUrl, clientId, clientSecret, true)
+    {
+        _httpClient.Dispose();
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
     public async Task<JamaDraftOptions> GetDraftPublicationOptionsAsync(
@@ -81,8 +90,7 @@ public partial class JamaConnectService
 
     private async Task<JsonElement> ReadDraftTypeMetadataAsync(int id, CancellationToken ct)
     {
-        using var response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/itemtypes/{id}", ct);
-        response.EnsureSuccessStatusCode();
+        using var response = await GetDraftReadResponseAsync($"itemtypes/{id}", ct);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         if (!document.RootElement.TryGetProperty("data", out var detail) ||
             detail.ValueKind != JsonValueKind.Object || GetIntProperty(detail, "id") != id)
@@ -279,9 +287,8 @@ public partial class JamaConnectService
         while (true)
         {
             var separator = route.Contains('?') ? '&' : '?';
-            using var response = await _httpClient.GetAsync(
-                $"{_baseUrl}/rest/v1/{route}{separator}startAt={result.Count}&maxResults={pageSize}", ct);
-            response.EnsureSuccessStatusCode();
+            using var response = await GetDraftReadResponseAsync(
+                $"{route}{separator}startAt={result.Count}&maxResults={pageSize}", ct);
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
                 !document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
@@ -308,5 +315,34 @@ public partial class JamaConnectService
             }
             else if (count < pageSize) return result;
         }
+    }
+
+    private async Task<HttpResponseMessage> GetDraftReadResponseAsync(string route, CancellationToken ct)
+    {
+        var token = _accessToken;
+        var response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/{route}", ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized && _isOAuth)
+        {
+            response.Dispose();
+            await _draftTokenRefreshLock.WaitAsync(ct);
+            try
+            {
+                if (string.IsNullOrEmpty(_accessToken) || _accessToken == token)
+                {
+                    if (!await RefreshExpiredTokenAsync())
+                        throw new HttpRequestException(
+                            $"Jama authorization refresh failed while reading {route}.", null, HttpStatusCode.Unauthorized);
+                }
+            }
+            finally { _draftTokenRefreshLock.Release(); }
+            response = await _httpClient.GetAsync($"{_baseUrl}/rest/v1/{route}", ct);
+        }
+        if (!response.IsSuccessStatusCode)
+        {
+            var status = response.StatusCode;
+            response.Dispose();
+            throw new HttpRequestException($"Jama returned {(int)status} ({status}) while reading {route}.", null, status);
+        }
+        return response;
     }
 }
